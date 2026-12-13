@@ -47,10 +47,10 @@ private data class MapRoom(
 )
 
 private enum class PickleRoleSkin(val label: String, val drawableRes: Int) {
-    CITIZEN("🥒 기본", R.drawable.pickle_citizen),
-    POLICE("👮 경찰", R.drawable.pickle_police),
-    DOCTOR("🩺 의사", R.drawable.pickle_doctor),
-    MAFIA("🕶️ 마피아", R.drawable.pickle_mafia)
+    GREEN_P("🟢 ㅍ(기본)", R.drawable.pickle_green_p),
+    RED_G("🔴 ㄱ", R.drawable.pickle_red_g),
+    BLUE_B("🔵 ㅂ", R.drawable.pickle_blue_b),
+    LAVENDER_H("🟣 ㅎ", R.drawable.pickle_lavender_h)
 }
 
 // World coordinates: 900 x 900 cross-shaped Goose-Goose-Duck style 5-room map
@@ -99,19 +99,19 @@ fun MafiaMapPlayArea(
     var facingRight by remember { mutableStateOf(true) }
     var walkPhase by remember { mutableFloatStateOf(0f) }
 
-    // Default character is the green base Citizen Pickle; players can preview all 4 pickle sprites
-    var selectedSkin by remember { mutableStateOf(PickleRoleSkin.CITIZEN) }
+    // Default character is the green base Pickle ('ㅍ'); players can preview other Pickle shapes
+    var selectedSkin by remember { mutableStateOf(PickleRoleSkin.GREEN_P) }
 
-    val citizenBmp = ImageBitmap.imageResource(id = R.drawable.pickle_citizen)
-    val policeBmp = ImageBitmap.imageResource(id = R.drawable.pickle_police)
-    val doctorBmp = ImageBitmap.imageResource(id = R.drawable.pickle_doctor)
-    val mafiaBmp = ImageBitmap.imageResource(id = R.drawable.pickle_mafia)
+    val greenPBmp = ImageBitmap.imageResource(id = R.drawable.pickle_green_p)
+    val redGBmp = ImageBitmap.imageResource(id = R.drawable.pickle_red_g)
+    val blueBBmp = ImageBitmap.imageResource(id = R.drawable.pickle_blue_b)
+    val lavenderHBmp = ImageBitmap.imageResource(id = R.drawable.pickle_lavender_h)
 
     val currentPickleBmp = when (selectedSkin) {
-        PickleRoleSkin.CITIZEN -> citizenBmp
-        PickleRoleSkin.POLICE -> policeBmp
-        PickleRoleSkin.DOCTOR -> doctorBmp
-        PickleRoleSkin.MAFIA -> mafiaBmp
+        PickleRoleSkin.GREEN_P -> greenPBmp
+        PickleRoleSkin.RED_G -> redGBmp
+        PickleRoleSkin.BLUE_B -> blueBBmp
+        PickleRoleSkin.LAVENDER_H -> lavenderHBmp
     }
 
     // Normalized 8-direction movement vector (Offset.Zero when idle)
@@ -356,7 +356,7 @@ fun MafiaMapPlayArea(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "• 초록색 기본 피클과 4직업 피클을 위에서 바꿔볼 수 있어요.\n• 동그라미 패드로 8방향 이동!\n• 회색 실루엣은 5초 투시 감지입니다.",
+                    text = "• 기본 초록 피클(ㅍ)과 ㄱ·ㅂ·ㅎ 피클을 위에서 바꿔볼 수 있어요.\n• 동그라미 패드로 8방향 이동!\n• 회색 실루엣은 5초 투시 감지입니다.",
                     color = Color(0xFFC5D4EA),
                     fontSize = 11.5.sp,
                     lineHeight = 16.sp
