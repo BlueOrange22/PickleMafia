@@ -3,6 +3,7 @@ package com.picklemafia.app
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
@@ -17,11 +18,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -40,6 +45,13 @@ private data class MapRoom(
     val floorColor: Color,
     val tileAccentColor: Color
 )
+
+private enum class PickleRoleSkin(val label: String, val drawableRes: Int) {
+    CITIZEN("🥒 기본", R.drawable.pickle_citizen),
+    POLICE("👮 경찰", R.drawable.pickle_police),
+    DOCTOR("🩺 의사", R.drawable.pickle_doctor),
+    MAFIA("🕶️ 마피아", R.drawable.pickle_mafia)
+}
 
 // World coordinates: 900 x 900 cross-shaped Goose-Goose-Duck style 5-room map
 private val WORLD_ROOMS = listOf(
@@ -87,6 +99,21 @@ fun MafiaMapPlayArea(
     var facingRight by remember { mutableStateOf(true) }
     var walkPhase by remember { mutableFloatStateOf(0f) }
 
+    // Default character is the green base Citizen Pickle; players can preview all 4 pickle sprites
+    var selectedSkin by remember { mutableStateOf(PickleRoleSkin.CITIZEN) }
+
+    val citizenBmp = ImageBitmap.imageResource(id = R.drawable.pickle_citizen)
+    val policeBmp = ImageBitmap.imageResource(id = R.drawable.pickle_police)
+    val doctorBmp = ImageBitmap.imageResource(id = R.drawable.pickle_doctor)
+    val mafiaBmp = ImageBitmap.imageResource(id = R.drawable.pickle_mafia)
+
+    val currentPickleBmp = when (selectedSkin) {
+        PickleRoleSkin.CITIZEN -> citizenBmp
+        PickleRoleSkin.POLICE -> policeBmp
+        PickleRoleSkin.DOCTOR -> doctorBmp
+        PickleRoleSkin.MAFIA -> mafiaBmp
+    }
+
     // Normalized 8-direction movement vector (Offset.Zero when idle)
     var moveVec by remember { mutableStateOf(Offset.Zero) }
     val isMoving = moveVec != Offset.Zero
@@ -132,7 +159,7 @@ fun MafiaMapPlayArea(
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         // Location & Wall-Peek status header
         Row(
@@ -141,14 +168,14 @@ fun MafiaMapPlayArea(
                 .clip(RoundedCornerShape(14.dp))
                 .background(Color(0xFF213049))
                 .border(1.5.dp, Color(0xFF3A4F73), RoundedCornerShape(14.dp))
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 14.dp, vertical = 9.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = "현재 위치: $roomLabel",
                 color = accentYellow,
-                fontSize = 15.sp,
+                fontSize = 14.5.sp,
                 fontWeight = FontWeight.Bold
             )
             Text(
@@ -159,11 +186,43 @@ fun MafiaMapPlayArea(
             )
         }
 
+        // Pickle character selector (Default: Green base pickle)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            PickleRoleSkin.entries.forEach { skin ->
+                val active = skin == selectedSkin
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (active) Color(0xFF5FA838) else Color(0xFF213049))
+                        .border(
+                            1.5.dp,
+                            if (active) accentYellow else Color(0xFF3A4F73),
+                            RoundedCornerShape(10.dp)
+                        )
+                        .clickable { selectedSkin = skin }
+                        .padding(vertical = 7.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = skin.label,
+                        color = Color.White,
+                        fontSize = 11.5.sp,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+
         // 2D Goose-Goose-Duck style interactive map viewport
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(370.dp)
+                .height(355.dp)
                 .clip(RoundedCornerShape(20.dp))
                 .background(Color(0xFF1A2232))
                 .border(2.5.dp, darkOutline, RoundedCornerShape(20.dp))
@@ -246,14 +305,17 @@ fun MafiaMapPlayArea(
                     }
                 }
 
-                // 5) Goose-Goose-Duck style Pickle character
+                // 5) Real Nano-Banana Pickle character sprite with bounce & directional flip!
                 val playerScreen = worldToScreen(playerX, playerY)
-                val bobOffset = if (isMoving) abs(sin(walkPhase)) * 5f * scale else 0f
-                drawPickleCharacter(
-                    center = Offset(playerScreen.x, playerScreen.y - bobOffset),
+                val bobOffset = if (isMoving) abs(sin(walkPhase)) * 6f * scale else 0f
+                val tiltDeg = if (isMoving) sin(walkPhase) * 5f else 0f
+                drawPickleSprite(
+                    bitmap = currentPickleBmp,
+                    center = playerScreen,
+                    bobOffset = bobOffset,
+                    tiltDeg = tiltDeg,
                     scale = scale,
-                    facingRight = facingRight,
-                    walkPhase = if (isMoving) walkPhase else 0f
+                    facingRight = facingRight
                 )
             }
 
@@ -285,16 +347,16 @@ fun MafiaMapPlayArea(
                     .background(Color(0xFF213049))
                     .border(1.5.dp, Color(0xFF3A4F73), RoundedCornerShape(14.dp))
                     .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Text(
-                    text = "🎮 8방향 원형 패드",
+                    text = "🥒 피클 캐릭터 이동",
                     color = Color.White,
-                    fontSize = 14.sp,
+                    fontSize = 13.5.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "• 동그라미 패드를 터치·드래그해 상하좌우·대각선 8방향으로 이동하세요.\n• 벽은 막혀있고 통로로만 이동됩니다.\n• 회색 실루엣은 피클의 5초 투시 감지입니다.",
+                    text = "• 초록색 기본 피클과 4직업 피클을 위에서 바꿔볼 수 있어요.\n• 동그라미 패드로 8방향 이동!\n• 회색 실루엣은 5초 투시 감지입니다.",
                     color = Color(0xFFC5D4EA),
                     fontSize = 11.5.sp,
                     lineHeight = 16.sp
@@ -327,92 +389,39 @@ private fun DrawScope.drawAnonymousSilhouette(center: Offset, scale: Float) {
     )
 }
 
-private fun DrawScope.drawPickleCharacter(
+private fun DrawScope.drawPickleSprite(
+    bitmap: ImageBitmap,
     center: Offset,
+    bobOffset: Float,
+    tiltDeg: Float,
     scale: Float,
-    facingRight: Boolean,
-    walkPhase: Float
+    facingRight: Boolean
 ) {
-    val outline = Color(0xFF2B241D)
-    val pickleBody = Color(0xFF72B842)
-    val pickleShadow = Color(0xFF56942E)
-    val scarfRed = Color(0xFFD94436)
-    val w = 32f * scale
-    val h = 48f * scale
-    val strokeW = 3.2f * scale
+    val spriteSize = (78f * scale).roundToInt().coerceAtLeast(32)
+    val shadowW = spriteSize * 0.58f
+    val shadowH = spriteSize * 0.16f
 
+    // Ground shadow stays anchored on the floor
     drawOval(
         color = Color(0x55000000),
-        topLeft = Offset(center.x - w * 0.6f, center.y + h * 0.42f),
-        size = Size(w * 1.2f, h * 0.25f)
+        topLeft = Offset(center.x - shadowW / 2f, center.y + spriteSize * 0.36f),
+        size = Size(shadowW, shadowH)
     )
 
-    val legSwing = sin(walkPhase) * 4f * scale
-    drawRoundRect(
-        color = pickleShadow,
-        topLeft = Offset(center.x - w * 0.32f, center.y + h * 0.32f + legSwing),
-        size = Size(w * 0.24f, h * 0.22f),
-        cornerRadius = CornerRadius(4f * scale, 4f * scale)
-    )
-    drawRoundRect(
-        color = pickleShadow,
-        topLeft = Offset(center.x + w * 0.08f, center.y + h * 0.32f - legSwing),
-        size = Size(w * 0.24f, h * 0.22f),
-        cornerRadius = CornerRadius(4f * scale, 4f * scale)
-    )
-
-    drawRoundRect(
-        color = pickleBody,
-        topLeft = Offset(center.x - w / 2f, center.y - h / 2f),
-        size = Size(w, h),
-        cornerRadius = CornerRadius(w / 2f, w / 2f)
-    )
-    drawCircle(pickleShadow, radius = 2.4f * scale, center = Offset(center.x - w * 0.22f, center.y + h * 0.12f))
-    drawCircle(pickleShadow, radius = 2.0f * scale, center = Offset(center.x + w * 0.24f, center.y + h * 0.18f))
-
-    drawRoundRect(
-        color = outline,
-        topLeft = Offset(center.x - w / 2f, center.y - h / 2f),
-        size = Size(w, h),
-        cornerRadius = CornerRadius(w / 2f, w / 2f),
-        style = Stroke(width = strokeW)
-    )
-
-    drawRoundRect(
-        color = scarfRed,
-        topLeft = Offset(center.x - w * 0.56f, center.y + h * 0.02f),
-        size = Size(w * 1.12f, h * 0.2f),
-        cornerRadius = CornerRadius(6f * scale, 6f * scale)
-    )
-    drawRoundRect(
-        color = outline,
-        topLeft = Offset(center.x - w * 0.56f, center.y + h * 0.02f),
-        size = Size(w * 1.12f, h * 0.2f),
-        cornerRadius = CornerRadius(6f * scale, 6f * scale),
-        style = Stroke(width = strokeW * 0.8f)
-    )
-
-    val dirShift = if (facingRight) 4f * scale else -4f * scale
-    val eyeY = center.y - h * 0.16f
-    val leftEyeX = center.x - w * 0.18f + dirShift
-    val rightEyeX = center.x + w * 0.18f + dirShift
-    val eyeR = 4.6f * scale
-
-    drawCircle(Color.White, radius = eyeR, center = Offset(leftEyeX, eyeY))
-    drawCircle(Color.White, radius = eyeR, center = Offset(rightEyeX, eyeY))
-    drawCircle(outline, radius = eyeR, center = Offset(leftEyeX, eyeY), style = Stroke(width = 1.8f * scale))
-    drawCircle(outline, radius = eyeR, center = Offset(rightEyeX, eyeY), style = Stroke(width = 1.8f * scale))
-
-    val pupilShift = if (facingRight) 1.5f * scale else -1.5f * scale
-    drawCircle(outline, radius = 2.3f * scale, center = Offset(leftEyeX + pupilShift, eyeY))
-    drawCircle(outline, radius = 2.3f * scale, center = Offset(rightEyeX + pupilShift, eyeY))
-
-    val mouthPath = Path().apply {
-        val my = center.y - h * 0.04f
-        moveTo(center.x - 4f * scale + dirShift, my)
-        quadraticTo(center.x + dirShift, my + 4f * scale, center.x + 4f * scale + dirShift, my)
+    val drawCenter = Offset(center.x, center.y - bobOffset)
+    withTransform({
+        translate(left = drawCenter.x, top = drawCenter.y)
+        rotate(degrees = tiltDeg, pivot = Offset.Zero)
+        if (!facingRight) {
+            scale(scaleX = -1f, scaleY = 1f, pivot = Offset.Zero)
+        }
+    }) {
+        drawImage(
+            image = bitmap,
+            dstOffset = IntOffset(-spriteSize / 2, -spriteSize / 2),
+            dstSize = IntSize(spriteSize, spriteSize)
+        )
     }
-    drawPath(mouthPath, color = outline, style = Stroke(width = 2f * scale))
 }
 
 @Composable
@@ -449,7 +458,6 @@ private fun MiniMapOverlay(
 
 /**
  * Circular 8-way virtual joystick pad.
- * Touching or dragging snaps the direction to 8 crisp angles (N, NE, E, SE, S, SW, W, NW).
  */
 @Composable
 private fun Circular8WayPad(
@@ -460,7 +468,7 @@ private fun Circular8WayPad(
 
     Box(
         modifier = Modifier
-            .size(132.dp)
+            .size(128.dp)
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -478,7 +486,7 @@ private fun Circular8WayPad(
                             onDirectionVectorChanged(Offset.Zero)
                         } else {
                             val rawAngle = atan2(dy.toDouble(), dx.toDouble())
-                            val step = PI / 4.0 // 45 degrees -> 8 directions
+                            val step = PI / 4.0
                             val octantIdx = ((rawAngle / step).roundToInt() + 8) % 8
                             val snappedAngle = octantIdx * step
                             val clampedDist = dist.coerceAtMost(maxRadius)
@@ -513,7 +521,6 @@ private fun Circular8WayPad(
             val center = Offset(size.width / 2f, size.height / 2f)
             val outerR = size.width / 2f - 4f
 
-            // Outer circular base
             drawCircle(
                 color = Color(0xFF1F2D45),
                 radius = outerR,
@@ -526,7 +533,6 @@ private fun Circular8WayPad(
                 style = Stroke(width = 3.5f)
             )
 
-            // 8 direction indicator dots around the ring
             val dotRingR = outerR * 0.76f
             for (i in 0 until 8) {
                 val angle = i * (PI / 4.0)
@@ -551,7 +557,6 @@ private fun Circular8WayPad(
                 )
             }
 
-            // Inner draggable circular thumb/knob
             val knobCenter = center + knobOffset
             val knobR = size.width * 0.21f
             drawCircle(
