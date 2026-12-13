@@ -41,7 +41,7 @@ try {
 }
 
 $apkSrc = Join-Path $buildDir 'app\build\outputs\apk\release\app-release.apk'
-$apkDst = Join-Path $distDir 'PickleMafia-v0.1.3.apk'
+$apkDst = Join-Path $distDir 'PickleMafia-v0.1.4.apk'
 Copy-Item -LiteralPath $apkSrc -Destination $apkDst -Force
 
 $apkInfo = Get-Item -LiteralPath $apkDst
