@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.text.font.FontWeight
@@ -44,6 +45,7 @@ private const val WORLD_H = 756f
 private data class MapRoom(
     val id: String,
     val label: String,
+    val shortName: String,
     val bounds: Rect
 )
 
@@ -56,14 +58,14 @@ private enum class PickleRoleSkin(val label: String, val drawableRes: Int) {
 
 // 8 themed rooms mapped directly onto map_wide_manor.jpg (1344 x 756)
 private val WORLD_ROOMS = listOf(
-    MapRoom("plaza", "🏛️ 중앙 광장", Rect(522f, 262f, 822f, 538f)),
-    MapRoom("hospital", "🏥 병원", Rect(554f, 54f, 790f, 208f)),
-    MapRoom("office", "🔍 탐정 사무소", Rect(224f, 58f, 446f, 232f)),
-    MapRoom("library", "📚 도서관", Rect(898f, 58f, 1120f, 232f)),
-    MapRoom("power", "⚡ 발전실", Rect(58f, 298f, 330f, 460f)),
-    MapRoom("dining", "🍽️ 식당·카페", Rect(1012f, 298f, 1286f, 460f)),
-    MapRoom("alley", "🌙 뒷골목", Rect(556f, 568f, 788f, 710f)),
-    MapRoom("storage", "📦 창고·감옥", Rect(898f, 524f, 1140f, 708f))
+    MapRoom("plaza", "🏛️ 중앙 광장", "광장", Rect(522f, 262f, 822f, 538f)),
+    MapRoom("hospital", "🏥 병원", "병원", Rect(554f, 54f, 790f, 208f)),
+    MapRoom("office", "🔍 탐정 사무소", "사무소", Rect(224f, 58f, 446f, 232f)),
+    MapRoom("library", "📚 도서관", "도서관", Rect(898f, 58f, 1120f, 232f)),
+    MapRoom("power", "⚡ 발전실", "발전실", Rect(58f, 298f, 330f, 460f)),
+    MapRoom("dining", "🍽️ 식당·카페", "식당", Rect(1012f, 298f, 1286f, 460f)),
+    MapRoom("alley", "🌙 뒷골목", "뒷골목", Rect(556f, 568f, 788f, 710f)),
+    MapRoom("storage", "📦 창고·감옥", "창고", Rect(898f, 524f, 1140f, 708f))
 )
 
 // Inner and outer looping corridors connecting all 8 rooms
@@ -306,13 +308,15 @@ fun MafiaMapPlayArea(
                 )
             }
 
-            // Real-image Mini-map overlay in top-right corner
-            MiniMapOverlay(
-                mapBmp = mapBmp,
+            // Schematic Goose-Goose-Duck style Mini-map overlay (tap to expand/collapse)
+            var mapExpanded by remember { mutableStateOf(false) }
+            SchematicMiniMapOverlay(
                 playerX = playerX,
                 playerY = playerY,
+                expanded = mapExpanded,
+                onToggleExpand = { mapExpanded = !mapExpanded },
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
+                    .align(if (mapExpanded) Alignment.Center else Alignment.TopEnd)
                     .padding(10.dp)
             )
         }
@@ -399,37 +403,93 @@ private fun DrawScope.drawPickleSprite(
 }
 
 @Composable
-private fun MiniMapOverlay(
-    mapBmp: ImageBitmap,
+private fun SchematicMiniMapOverlay(
     playerX: Float,
     playerY: Float,
+    expanded: Boolean,
+    onToggleExpand: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val boxWidth = if (expanded) 310.dp else 136.dp
+    val boxHeight = if (expanded) 184.dp else 82.dp
+
     Box(
         modifier = modifier
-            .width(104.dp)
-            .height(60.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(Color(0xDD101827))
-            .border(1.5.dp, Color(0xFF4B6287), RoundedCornerShape(10.dp))
-            .padding(3.dp)
+            .width(boxWidth)
+            .height(boxHeight)
+            .clip(RoundedCornerShape(if (expanded) 14.dp else 10.dp))
+            .background(Color(0xE0111927))
+            .border(
+                width = if (expanded) 2.dp else 1.5.dp,
+                color = if (expanded) Color(0xFFF3B73F) else Color(0xFF5A7399),
+                shape = RoundedCornerShape(if (expanded) 14.dp else 10.dp)
+            )
+            .clickable { onToggleExpand() }
+            .padding(if (expanded) 8.dp else 5.dp)
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            drawImage(
-                image = mapBmp,
-                dstOffset = IntOffset.Zero,
-                dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt())
-            )
-            val px = (playerX / WORLD_W) * size.width
-            val py = (playerY / WORLD_H) * size.height
+            val sx = size.width / WORLD_W
+            val sy = size.height / WORLD_H
+            val strokeW = if (expanded) 2.2f else 1.4f
+            val corner = if (expanded) 6f else 3.5f
+
+            // 1) Corridors as simple flat solid bars
+            WORLD_CORRIDORS.forEach { r ->
+                drawRect(
+                    color = Color(0xFF2D3E59),
+                    topLeft = Offset(r.left * sx, r.top * sy),
+                    size = Size(r.width * sx, r.height * sy)
+                )
+            }
+
+            // 2) Rooms as clean flat solid shapes with crisp blueprint outline
+            val playerPt = Offset(playerX, playerY)
+            val textPaint = android.graphics.Paint().apply {
+                isAntiAlias = true
+                textAlign = android.graphics.Paint.Align.CENTER
+                textSize = if (expanded) 24f else 13.5f
+                isFakeBoldText = true
+            }
+
+            WORLD_ROOMS.forEach { room ->
+                val isHere = room.bounds.contains(playerPt)
+                val r = room.bounds
+                val topLeft = Offset(r.left * sx, r.top * sy)
+                val sz = Size(r.width * sx, r.height * sy)
+
+                drawRoundRect(
+                    color = if (isHere) Color(0xFF395645) else Color(0xFF24344D),
+                    topLeft = topLeft,
+                    size = sz,
+                    cornerRadius = CornerRadius(corner, corner)
+                )
+                drawRoundRect(
+                    color = if (isHere) Color(0xFFF3B73F) else Color(0xFF88A3C7),
+                    topLeft = topLeft,
+                    size = sz,
+                    cornerRadius = CornerRadius(corner, corner),
+                    style = Stroke(width = if (isHere) strokeW * 1.4f else strokeW)
+                )
+
+                // Short room name centered inside each schematic box
+                textPaint.color = if (isHere) android.graphics.Color.parseColor("#FFF3B73F")
+                else android.graphics.Color.parseColor("#FFE4ECF7")
+                val cx = topLeft.x + sz.width / 2f
+                val cy = topLeft.y + sz.height / 2f - (textPaint.descent() + textPaint.ascent()) / 2f
+                drawContext.canvas.nativeCanvas.drawText(room.shortName, cx, cy, textPaint)
+            }
+
+            // 3) Player marker dot
+            val px = playerX * sx
+            val py = playerY * sy
             drawCircle(
                 color = Color(0xFF101827),
-                radius = 5.2f,
+                radius = if (expanded) 7.5f else 5.2f,
                 center = Offset(px, py)
             )
             drawCircle(
-                color = Color(0xFFF3B73F),
-                radius = 3.8f,
+                color = Color(0xFF6BE04A),
+                radius = if (expanded) 5.5f else 3.6f,
                 center = Offset(px, py)
             )
         }
