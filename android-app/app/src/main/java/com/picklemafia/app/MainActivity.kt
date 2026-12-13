@@ -21,20 +21,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import org.json.JSONObject
-import java.util.concurrent.TimeUnit
-
-data class UpdateCheckResult(
-    val statusText: String,
-    val latestTag: String? = null,
-    val downloadUrl: String? = null,
-    val hasUpdate: Boolean = false
-)
 
 enum class BottomTab(val label: String, val icon: String) {
     HOME("홈", "🏠"),
@@ -44,23 +31,30 @@ enum class BottomTab(val label: String, val icon: String) {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Automatically clean up any cached APK files after an update or previous launch
+        val cleanedCount = AppUpdater.cleanupCachedApks(applicationContext)
         setContent {
-            PickleMafiaApp()
+            PickleMafiaApp(initialCleanedApkCount = cleanedCount)
         }
     }
 }
 
 @Composable
-fun PickleMafiaApp() {
+fun PickleMafiaApp(initialCleanedApkCount: Int = 0) {
     var currentTab by remember { mutableStateOf(BottomTab.HOME) }
-    var selectedRoom by remember { mutableStateOf("🏠 광장") }
 
     val currentVersion = BuildConfig.VERSION_NAME
     var isChecking by remember { mutableStateOf(false) }
+    var isDownloading by remember { mutableStateOf(false) }
+    var downloadProgress by remember { mutableFloatStateOf(0f) }
     var updateResult by remember {
         mutableStateOf(
             UpdateCheckResult(
-                statusText = "아래 [업데이트 확인] 버튼을 눌러 최신 APK 버전을 확인하세요."
+                statusText = if (initialCleanedApkCount > 0) {
+                    "이전 업데이트 캐시 APK(${initialCleanedApkCount}개)를 자동 삭제했습니다.\n아래 버튼으로 최신 버전을 확인하세요."
+                } else {
+                    "아래 [업데이트 확인] 버튼을 눌러 최신 APK 버전을 확인하세요."
+                }
             )
         )
     }
@@ -83,10 +77,7 @@ fun PickleMafiaApp() {
                         selected = selected,
                         onClick = { currentTab = tab },
                         icon = {
-                            Text(
-                                text = tab.icon,
-                                fontSize = 20.sp
-                            )
+                            Text(text = tab.icon, fontSize = 20.sp)
                         },
                         label = {
                             Text(
@@ -116,16 +107,17 @@ fun PickleMafiaApp() {
             when (currentTab) {
                 BottomTab.HOME -> HomeTabScreen(
                     currentVersion = currentVersion,
-                    selectedRoom = selectedRoom,
-                    onSelectRoom = { selectedRoom = it },
-                    pickleGreen = pickleGreen,
-                    accentYellow = accentYellow
+                    pickleGreen = pickleGreen
                 )
                 BottomTab.SETTINGS -> SettingsTabScreen(
                     currentVersion = currentVersion,
                     isChecking = isChecking,
+                    isDownloading = isDownloading,
+                    downloadProgress = downloadProgress,
                     updateResult = updateResult,
                     onCheckingChange = { isChecking = it },
+                    onDownloadingChange = { isDownloading = it },
+                    onProgressChange = { downloadProgress = it },
                     onUpdateResult = { updateResult = it },
                     pickleGreen = pickleGreen,
                     accentYellow = accentYellow
@@ -138,22 +130,15 @@ fun PickleMafiaApp() {
 @Composable
 private fun HomeTabScreen(
     currentVersion: String,
-    selectedRoom: String,
-    onSelectRoom: (String) -> Unit,
-    pickleGreen: Color,
-    accentYellow: Color
+    pickleGreen: Color
 ) {
-    val rooms = listOf("🏠 광장", "🏥 병원", "🔍 사무소", "🌙 뒷골목", "📚 도서관")
-    val darkOutline = Color(0xFF2B3445)
-
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Header
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -163,13 +148,13 @@ private fun HomeTabScreen(
                 Text(
                     text = "🥒 피클 마피아",
                     color = Color.White,
-                    fontSize = 26.sp,
+                    fontSize = 24.sp,
                     fontWeight = FontWeight.ExtraBold
                 )
                 Text(
-                    text = "주인과 피클의 한몸 채팅 마피아",
+                    text = "구스구스덕 스타일 한몸 이동 맵",
                     color = Color(0xFFAEC0D8),
-                    fontSize = 13.sp
+                    fontSize = 12.5.sp
                 )
             }
             Box(
@@ -187,61 +172,7 @@ private fun HomeTabScreen(
             }
         }
 
-        // 5-room text map preview card
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(Color(0xFF213049))
-                .border(1.5.dp, Color(0xFF3A4F73), RoundedCornerShape(18.dp))
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(
-                text = "🗺️ 한몸(2인 1역) 장소 이동 테스트",
-                color = Color.White,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = "현재 내 위치: $selectedRoom",
-                color = accentYellow,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                rooms.chunked(3).forEach { rowRooms ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        rowRooms.forEach { room ->
-                            val isSelected = room == selectedRoom
-                            Button(
-                                onClick = { onSelectRoom(room) },
-                                modifier = Modifier.weight(1f),
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
-                                shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (isSelected) accentYellow else Color(0xFF2F4263),
-                                    contentColor = if (isSelected) darkOutline else Color.White
-                                )
-                            ) {
-                                Text(room, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                            }
-                        }
-                    }
-                }
-            }
-
-            Text(
-                text = "🔒 시민 주인은 이동·투표 담당 / 채팅·능력은 피클 담당\n🎭 마피아는 반대로 피클이 이동하고 주인이 AI인 척 채팅!",
-                color = Color(0xFFC5D4EA),
-                fontSize = 12.sp,
-                lineHeight = 18.sp
-            )
-        }
+        MafiaMapPlayArea()
     }
 }
 
@@ -249,8 +180,12 @@ private fun HomeTabScreen(
 private fun SettingsTabScreen(
     currentVersion: String,
     isChecking: Boolean,
+    isDownloading: Boolean,
+    downloadProgress: Float,
     updateResult: UpdateCheckResult,
     onCheckingChange: (Boolean) -> Unit,
+    onDownloadingChange: (Boolean) -> Unit,
+    onProgressChange: (Float) -> Unit,
     onUpdateResult: (UpdateCheckResult) -> Unit,
     pickleGreen: Color,
     accentYellow: Color
@@ -274,7 +209,6 @@ private fun SettingsTabScreen(
             fontWeight = FontWeight.ExtraBold
         )
 
-        // App Info Card
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -298,7 +232,6 @@ private fun SettingsTabScreen(
             )
         }
 
-        // Update Card
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -309,7 +242,7 @@ private fun SettingsTabScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "🔄 앱 업데이트",
+                text = "🔄 앱 업데이트 (자동 캐시 정리)",
                 color = darkOutline,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold
@@ -321,19 +254,37 @@ private fun SettingsTabScreen(
                 lineHeight = 20.sp
             )
 
+            if (isDownloading) {
+                LinearProgressIndicator(
+                    progress = { downloadProgress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(4.dp)),
+                    color = pickleGreen,
+                    trackColor = Color(0xFFDDE3EC)
+                )
+                Text(
+                    text = "캐시로 다운로드 중... ${(downloadProgress * 100).toInt()}%",
+                    color = darkOutline,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
             Button(
                 onClick = {
-                    if (!isChecking) {
+                    if (!isChecking && !isDownloading) {
                         onCheckingChange(true)
                         onUpdateResult(UpdateCheckResult("GitHub에서 최신 버전을 확인하는 중..."))
                         scope.launch {
-                            val res = checkLatestRelease(currentVersion)
+                            val res = AppUpdater.checkLatestRelease(currentVersion)
                             onUpdateResult(res)
                             onCheckingChange(false)
                         }
                     }
                 },
-                enabled = !isChecking,
+                enabled = !isChecking && !isDownloading,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(50.dp),
@@ -359,9 +310,34 @@ private fun SettingsTabScreen(
             if (updateResult.downloadUrl != null) {
                 Button(
                     onClick = {
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(updateResult.downloadUrl))
-                        context.startActivity(intent)
+                        if (!isDownloading) {
+                            onDownloadingChange(true)
+                            onProgressChange(0f)
+                            scope.launch {
+                                val result = AppUpdater.downloadApkToCache(
+                                    context = context,
+                                    apkUrl = updateResult.downloadUrl,
+                                    onProgress = onProgressChange
+                                )
+                                onDownloadingChange(false)
+                                result.onSuccess { apkFile ->
+                                    onUpdateResult(
+                                        updateResult.copy(
+                                            statusText = "다운로드 완료! 설치 화면을 엽니다.\n설치 후 앱을 다시 열면 캐시 APK가 자동 삭제됩니다."
+                                        )
+                                    )
+                                    AppUpdater.launchApkInstaller(context, apkFile)
+                                }.onFailure { err ->
+                                    onUpdateResult(
+                                        updateResult.copy(
+                                            statusText = "다운로드 실패: ${err.localizedMessage ?: "알 수 없는 오류"}"
+                                        )
+                                    )
+                                }
+                            }
+                        }
                     },
+                    enabled = !isDownloading,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp),
@@ -372,87 +348,47 @@ private fun SettingsTabScreen(
                     )
                 ) {
                     val label = if (updateResult.hasUpdate) {
-                        "⬇️ 새 버전(${updateResult.latestTag}) APK 다운로드"
+                        "⬇️ 새 버전(${updateResult.latestTag}) 바로 설치"
                     } else {
-                        "⬇️ 최신 APK 다시 다운로드 (${updateResult.latestTag})"
+                        "⬇️ 최신 APK 다시 설치 (${updateResult.latestTag})"
                     }
                     Text(label, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
                 }
             }
 
-            OutlinedButton(
-                onClick = {
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(BuildConfig.RELEASES_PAGE_URL))
-                    context.startActivity(intent)
-                },
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("릴리스 페이지 브라우저로 열기", color = darkOutline, fontSize = 13.sp)
+                OutlinedButton(
+                    onClick = {
+                        val deleted = AppUpdater.cleanupCachedApks(context)
+                        onUpdateResult(
+                            updateResult.copy(
+                                statusText = if (deleted > 0) {
+                                    "캐시된 APK ${deleted}개를 삭제했습니다."
+                                } else {
+                                    "삭제할 캐시 APK가 없습니다. (이미 깨끗함)"
+                                }
+                            )
+                        )
+                    },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("🧹 캐시 비우기", color = darkOutline, fontSize = 12.sp)
+                }
+                OutlinedButton(
+                    onClick = {
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(BuildConfig.RELEASES_PAGE_URL))
+                        context.startActivity(intent)
+                    },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("릴리스 페이지", color = darkOutline, fontSize = 12.sp)
+                }
             }
         }
     }
 }
-
-private suspend fun checkLatestRelease(currentVersion: String): UpdateCheckResult =
-    withContext(Dispatchers.IO) {
-        val client = OkHttpClient.Builder()
-            .connectTimeout(8, TimeUnit.SECONDS)
-            .readTimeout(8, TimeUnit.SECONDS)
-            .build()
-
-        val request = Request.Builder()
-            .url(BuildConfig.UPDATE_API_URL)
-            .header("Accept", "application/vnd.github+json")
-            .header("User-Agent", "PickleMafia-Android/$currentVersion")
-            .build()
-
-        try {
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    return@withContext UpdateCheckResult(
-                        statusText = "릴리스 확인 실패 (HTTP ${response.code}). 잠시 후 다시 시도하거나 아래 릴리스 페이지를 열어주세요."
-                    )
-                }
-                val body = response.body?.string().orEmpty()
-                val json = JSONObject(body)
-                val tag = json.optString("tag_name", "").trim()
-                val normalizedTag = tag.removePrefix("v").removePrefix("V")
-                val assets = json.optJSONArray("assets")
-                var apkUrl: String? = null
-                if (assets != null) {
-                    for (i in 0 until assets.length()) {
-                        val asset = assets.optJSONObject(i) ?: continue
-                        val name = asset.optString("name", "")
-                        if (name.endsWith(".apk", ignoreCase = true)) {
-                            val candidate = asset.optString("browser_download_url", "")
-                            if (candidate.isNotEmpty()) {
-                                apkUrl = candidate
-                                break
-                            }
-                        }
-                    }
-                }
-                val fallbackUrl = json.optString("html_url", BuildConfig.RELEASES_PAGE_URL)
-                val finalUrl = apkUrl ?: fallbackUrl
-
-                val hasUpdate = normalizedTag.isNotEmpty() && normalizedTag != currentVersion
-                val msg = if (hasUpdate) {
-                    "새 버전($tag)이 출시되었습니다! (현재: v$currentVersion)\n아래 버튼을 눌러 최신 APK를 다운로드하세요."
-                } else {
-                    "현재 최신 버전(v$currentVersion)을 사용 중입니다. (최신 릴리스: ${tag.ifEmpty { "v$currentVersion" }})"
-                }
-
-                UpdateCheckResult(
-                    statusText = msg,
-                    latestTag = tag.ifEmpty { "v$currentVersion" },
-                    downloadUrl = finalUrl,
-                    hasUpdate = hasUpdate
-                )
-            }
-        } catch (e: Exception) {
-            UpdateCheckResult(
-                statusText = "네트워크 오류: ${e.localizedMessage ?: "연결 실패"}\n인터넷 연결을 확인한 뒤 다시 눌러주세요."
-            )
-        }
-    }
