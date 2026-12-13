@@ -7,6 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -67,33 +68,34 @@ fun PickleMafiaApp(initialCleanedApkCount: Int = 0) {
     Scaffold(
         containerColor = bgNavy,
         bottomBar = {
-            NavigationBar(
-                containerColor = navBarNavy,
-                contentColor = Color.White
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(navBarNavy)
+                    .navigationBarsPadding()
+                    .height(48.dp)
+                    .padding(horizontal = 24.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 BottomTab.entries.forEach { tab ->
                     val selected = currentTab == tab
-                    NavigationBarItem(
-                        selected = selected,
-                        onClick = { currentTab = tab },
-                        icon = {
-                            Text(text = tab.icon, fontSize = 20.sp)
-                        },
-                        label = {
-                            Text(
-                                text = tab.label,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                fontSize = 12.sp
-                            )
-                        },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = accentYellow,
-                            selectedTextColor = accentYellow,
-                            unselectedIconColor = Color(0xFF8A9BB5),
-                            unselectedTextColor = Color(0xFF8A9BB5),
-                            indicatorColor = Color(0xFF24344F)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .padding(vertical = 5.dp, horizontal = 14.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (selected) Color(0xFF24344F) else Color.Transparent)
+                            .clickable { currentTab = tab },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = tab.icon,
+                            fontSize = 21.sp,
+                            color = if (selected) accentYellow else Color(0xFF8A9BB5)
                         )
-                    )
+                    }
                 }
             }
         }
