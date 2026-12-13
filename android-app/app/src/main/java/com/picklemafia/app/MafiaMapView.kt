@@ -188,35 +188,35 @@ fun MafiaMapPlayArea(
     val accentYellow = Color(0xFFF3B73F)
 
     Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        modifier = modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Location & Wall-Peek status header
+        // Compact Location & Wall-Peek status bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(10.dp))
                 .background(Color(0xFF213049))
-                .border(1.5.dp, Color(0xFF3A4F73), RoundedCornerShape(14.dp))
-                .padding(horizontal = 14.dp, vertical = 9.dp),
+                .border(1.dp, Color(0xFF3A4F73), RoundedCornerShape(10.dp))
+                .padding(horizontal = 12.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "현재 위치: $roomLabel",
+                text = "위치: $roomLabel",
                 color = accentYellow,
-                fontSize = 14.5.sp,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.Bold
             )
             Text(
                 text = "👁️ 5초 투시 #${peekTick + 1}",
                 color = Color(0xFFAEC0D8),
-                fontSize = 12.sp,
+                fontSize = 11.5.sp,
                 fontWeight = FontWeight.SemiBold
             )
         }
 
-        // Pickle character selector (Default: Green base pickle)
+        // Compact Pickle character selector (Default: Green base pickle)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -226,21 +226,21 @@ fun MafiaMapPlayArea(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(8.dp))
                         .background(if (active) Color(0xFF5FA838) else Color(0xFF213049))
                         .border(
-                            1.5.dp,
+                            1.dp,
                             if (active) accentYellow else Color(0xFF3A4F73),
-                            RoundedCornerShape(10.dp)
+                            RoundedCornerShape(8.dp)
                         )
                         .clickable { selectedSkin = skin }
-                        .padding(vertical = 7.dp),
+                        .padding(vertical = 5.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = skin.label,
                         color = Color.White,
-                        fontSize = 11.5.sp,
+                        fontSize = 11.sp,
                         fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1
                     )
@@ -248,14 +248,14 @@ fun MafiaMapPlayArea(
             }
         }
 
-        // Wide Goose-Goose-Duck style 2D map viewport (zoomed camera follows player)
+        // Wide Goose-Goose-Duck style 2D map viewport (fills remaining screen space cleanly!)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(360.dp)
-                .clip(RoundedCornerShape(20.dp))
+                .weight(1f)
+                .clip(RoundedCornerShape(16.dp))
                 .background(Color(0xFF1A222D))
-                .border(2.5.dp, darkOutline, RoundedCornerShape(20.dp))
+                .border(2.dp, darkOutline, RoundedCornerShape(16.dp))
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 // Zoom camera so 1 room + surrounding hallway fills the mobile screen cleanly
@@ -321,9 +321,11 @@ fun MafiaMapPlayArea(
             )
         }
 
-        // Bottom control row: Circular 8-way pad + Guide
+        // Bottom control row lifted cleanly above the compact bottom bar (never clipped)
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -334,24 +336,24 @@ fun MafiaMapPlayArea(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(start = 16.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .padding(start = 12.dp)
+                    .clip(RoundedCornerShape(12.dp))
                     .background(Color(0xFF213049))
-                    .border(1.5.dp, Color(0xFF3A4F73), RoundedCornerShape(14.dp))
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(5.dp)
+                    .border(1.dp, Color(0xFF3A4F73), RoundedCornerShape(12.dp))
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    text = "🗺️ 구스구스덕 넓은 맵 (8개 방)",
+                    text = "🗺️ 8개 방 넓은 맵",
                     color = Color.White,
-                    fontSize = 13.sp,
+                    fontSize = 12.5.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "• 광장·병원·사무소·도서관·발전실·식당·뒷골목·창고를 순환 복도로 이동하세요!\n• 우측 상단 미니맵에 내 위치가 표시됩니다.",
+                    text = "• 동그라미 패드로 8방향 이동\n• 우측 상단 미니맵 탭 시 확대/축소",
                     color = Color(0xFFC5D4EA),
-                    fontSize = 11.5.sp,
-                    lineHeight = 16.sp
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp
                 )
             }
         }
@@ -508,7 +510,7 @@ private fun Circular8WayPad(
 
     Box(
         modifier = Modifier
-            .size(128.dp)
+            .size(114.dp)
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)

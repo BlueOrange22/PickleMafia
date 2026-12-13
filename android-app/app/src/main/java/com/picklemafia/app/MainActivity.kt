@@ -73,8 +73,8 @@ fun PickleMafiaApp(initialCleanedApkCount: Int = 0) {
                     .fillMaxWidth()
                     .background(navBarNavy)
                     .navigationBarsPadding()
-                    .height(48.dp)
-                    .padding(horizontal = 24.dp),
+                    .height(36.dp)
+                    .padding(horizontal = 36.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -84,15 +84,15 @@ fun PickleMafiaApp(initialCleanedApkCount: Int = 0) {
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .padding(vertical = 5.dp, horizontal = 14.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .padding(vertical = 3.dp, horizontal = 18.dp)
+                            .clip(RoundedCornerShape(8.dp))
                             .background(if (selected) Color(0xFF24344F) else Color.Transparent)
                             .clickable { currentTab = tab },
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = tab.icon,
-                            fontSize = 21.sp,
+                            fontSize = 16.sp,
                             color = if (selected) accentYellow else Color(0xFF8A9BB5)
                         )
                     }
@@ -137,44 +137,38 @@ private fun HomeTabScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
-                Text(
-                    text = "🥒 피클 마피아",
-                    color = Color.White,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.ExtraBold
-                )
-                Text(
-                    text = "구스구스덕 스타일 한몸 이동 맵",
-                    color = Color(0xFFAEC0D8),
-                    fontSize = 12.5.sp
-                )
-            }
+            Text(
+                text = "🥒 피클 마피아",
+                color = Color.White,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(8.dp))
                     .background(pickleGreen)
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
             ) {
                 Text(
                     text = "v$currentVersion",
                     color = Color.White,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp
+                    fontSize = 11.sp
                 )
             }
         }
 
-        MafiaMapPlayArea()
+        MafiaMapPlayArea(
+            modifier = Modifier.weight(1f)
+        )
     }
 }
 
