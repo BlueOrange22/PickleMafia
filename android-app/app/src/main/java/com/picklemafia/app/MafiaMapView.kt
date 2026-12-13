@@ -357,11 +357,6 @@ fun MafiaMapPlayArea(
 private fun DrawScope.drawAnonymousSilhouette(center: Offset, scale: Float) {
     val w = 22f * scale
     val h = 32f * scale
-    drawOval(
-        color = Color(0x55000000),
-        topLeft = Offset(center.x - w * 0.55f, center.y + h * 0.35f),
-        size = Size(w * 1.1f, h * 0.28f)
-    )
     drawRoundRect(
         color = Color(0xAA8E9BB0),
         topLeft = Offset(center.x - w / 2f, center.y - h / 2f),
@@ -386,14 +381,6 @@ private fun DrawScope.drawPickleSprite(
     facingRight: Boolean
 ) {
     val spriteSize = (56f * scale).roundToInt().coerceAtLeast(28)
-    val shadowW = spriteSize * 0.58f
-    val shadowH = spriteSize * 0.16f
-
-    drawOval(
-        color = Color(0x66000000),
-        topLeft = Offset(center.x - shadowW / 2f, center.y + spriteSize * 0.34f),
-        size = Size(shadowW, shadowH)
-    )
 
     val drawCenter = Offset(center.x, center.y - bobOffset)
     withTransform({
