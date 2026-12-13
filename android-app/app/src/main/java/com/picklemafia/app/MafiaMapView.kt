@@ -38,12 +38,13 @@ import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
+private const val WORLD_W = 1344f
+private const val WORLD_H = 756f
+
 private data class MapRoom(
     val id: String,
     val label: String,
-    val bounds: Rect,
-    val floorColor: Color,
-    val tileAccentColor: Color
+    val bounds: Rect
 )
 
 private enum class PickleRoleSkin(val label: String, val drawableRes: Int) {
@@ -53,21 +54,46 @@ private enum class PickleRoleSkin(val label: String, val drawableRes: Int) {
     LAVENDER_H("🟣 ㅎ", R.drawable.pickle_lavender_h)
 }
 
-// World coordinates: 900 x 900 cross-shaped Goose-Goose-Duck style 5-room map
+// 8 themed rooms mapped directly onto map_wide_manor.jpg (1344 x 756)
 private val WORLD_ROOMS = listOf(
-    MapRoom("plaza", "🏠 광장", Rect(300f, 300f, 600f, 600f), Color(0xFFE9E0C9), Color(0xFFDCD1B4)),
-    MapRoom("hospital", "🏥 병원", Rect(300f, 20f, 600f, 240f), Color(0xFFD5EFEA), Color(0xFFC1E3DC)),
-    MapRoom("alley", "🌙 뒷골목", Rect(300f, 660f, 600f, 880f), Color(0xFF424B5E), Color(0xFF363E4F)),
-    MapRoom("office", "🔍 사무소", Rect(20f, 300f, 240f, 600f), Color(0xFFDCC3A1), Color(0xFFCEB28C)),
-    MapRoom("library", "📚 도서관", Rect(660f, 300f, 880f, 600f), Color(0xFFD9C7D8), Color(0xFFC9B3C8))
+    MapRoom("plaza", "🏛️ 중앙 광장", Rect(522f, 262f, 822f, 538f)),
+    MapRoom("hospital", "🏥 병원", Rect(554f, 54f, 790f, 208f)),
+    MapRoom("office", "🔍 탐정 사무소", Rect(224f, 58f, 446f, 232f)),
+    MapRoom("library", "📚 도서관", Rect(898f, 58f, 1120f, 232f)),
+    MapRoom("power", "⚡ 발전실", Rect(58f, 298f, 330f, 460f)),
+    MapRoom("dining", "🍽️ 식당·카페", Rect(1012f, 298f, 1286f, 460f)),
+    MapRoom("alley", "🌙 뒷골목", Rect(556f, 568f, 788f, 710f)),
+    MapRoom("storage", "📦 창고·감옥", Rect(898f, 524f, 1140f, 708f))
 )
 
-// Corridors connecting Plaza to the 4 outer rooms
+// Inner and outer looping corridors connecting all 8 rooms
 private val WORLD_CORRIDORS = listOf(
-    Rect(410f, 220f, 490f, 320f),
-    Rect(410f, 580f, 490f, 680f),
-    Rect(220f, 410f, 320f, 490f),
-    Rect(580f, 410f, 680f, 490f)
+    // Center spokes (N, S, W, E)
+    Rect(638f, 196f, 706f, 276f), // Plaza <-> Hospital
+    Rect(638f, 524f, 706f, 582f), // Plaza <-> Alley
+    Rect(318f, 344f, 536f, 404f), // Power <-> Plaza
+    Rect(810f, 344f, 1026f, 404f), // Plaza <-> Dining
+
+    // Top horizontal corridors
+    Rect(434f, 98f, 566f, 156f),  // Office <-> Hospital
+    Rect(778f, 98f, 910f, 156f),  // Hospital <-> Library
+
+    // North-West outer loop (Office <-> Power)
+    Rect(120f, 134f, 236f, 182f),
+    Rect(120f, 168f, 168f, 310f),
+
+    // North-East outer loop (Library <-> Dining)
+    Rect(1108f, 134f, 1224f, 182f),
+    Rect(1176f, 168f, 1224f, 310f),
+
+    // South-West outer loop (Power <-> Alley)
+    Rect(178f, 448f, 226f, 670f),
+    Rect(178f, 622f, 568f, 670f),
+
+    // South-East corridors (Alley <-> Storage <-> Dining)
+    Rect(776f, 596f, 910f, 654f),
+    Rect(1176f, 448f, 1224f, 670f),
+    Rect(1128f, 622f, 1224f, 670f)
 )
 
 private val WALKABLE_RECTS: List<Rect> = WORLD_ROOMS.map { it.bounds } + WORLD_CORRIDORS
@@ -87,21 +113,23 @@ private fun isWalkable(x: Float, y: Float, radius: Float): Boolean {
 private fun currentRoomName(x: Float, y: Float): String {
     val pt = Offset(x, y)
     WORLD_ROOMS.firstOrNull { it.bounds.contains(pt) }?.let { return it.label }
-    return "🚪 복도"
+    return "🚪 순환 복도"
 }
 
 @Composable
 fun MafiaMapPlayArea(
     modifier: Modifier = Modifier
 ) {
-    var playerX by remember { mutableFloatStateOf(450f) }
-    var playerY by remember { mutableFloatStateOf(450f) }
+    // Spawn in Central Plaza just below the meeting bell table
+    var playerX by remember { mutableFloatStateOf(672f) }
+    var playerY by remember { mutableFloatStateOf(462f) }
     var facingRight by remember { mutableStateOf(true) }
     var walkPhase by remember { mutableFloatStateOf(0f) }
 
-    // Default character is the green base Pickle ('ㅍ'); players can preview other Pickle shapes
+    // Default character is the green base Pickle ('ㅍ')
     var selectedSkin by remember { mutableStateOf(PickleRoleSkin.GREEN_P) }
 
+    val mapBmp = ImageBitmap.imageResource(id = R.drawable.map_wide_manor)
     val greenPBmp = ImageBitmap.imageResource(id = R.drawable.pickle_green_p)
     val redGBmp = ImageBitmap.imageResource(id = R.drawable.pickle_red_g)
     val blueBBmp = ImageBitmap.imageResource(id = R.drawable.pickle_blue_b)
@@ -114,11 +142,11 @@ fun MafiaMapPlayArea(
         PickleRoleSkin.LAVENDER_H -> lavenderHBmp
     }
 
-    // Normalized 8-direction movement vector (Offset.Zero when idle)
+    // Normalized 8-direction movement vector
     var moveVec by remember { mutableStateOf(Offset.Zero) }
     val isMoving = moveVec != Offset.Zero
 
-    // Demo: Pickle 5-second wall-peek anonymous silhouettes pulsing in adjacent rooms
+    // Demo: Pickle 5-second wall-peek anonymous silhouettes pulsing in other rooms
     var peekTick by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -127,10 +155,10 @@ fun MafiaMapPlayArea(
         }
     }
 
-    // Smooth 60fps 8-way movement loop while circular pad is touched/dragged
+    // Smooth 60fps 8-way movement loop
     LaunchedEffect(Unit) {
-        val speed = 4.8f
-        val radius = 16f
+        val speed = 4.6f
+        val radius = 14f
         while (true) {
             val v = moveVec
             if (v != Offset.Zero) {
@@ -218,85 +246,44 @@ fun MafiaMapPlayArea(
             }
         }
 
-        // 2D Goose-Goose-Duck style interactive map viewport
+        // Wide Goose-Goose-Duck style 2D map viewport (zoomed camera follows player)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(355.dp)
+                .height(360.dp)
                 .clip(RoundedCornerShape(20.dp))
-                .background(Color(0xFF1A2232))
+                .background(Color(0xFF1A222D))
                 .border(2.5.dp, darkOutline, RoundedCornerShape(20.dp))
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val scale = (size.width / 500f).coerceAtLeast(0.65f)
-                val camOffsetX = size.width / 2f - playerX * scale
-                val camOffsetY = size.height / 2f - playerY * scale
+                // Zoom camera so 1 room + surrounding hallway fills the mobile screen cleanly
+                val scale = (size.width / 460f).coerceAtLeast(0.85f)
+                val mapDrawW = (WORLD_W * scale).roundToInt()
+                val mapDrawH = (WORLD_H * scale).roundToInt()
+
+                val rawCamX = size.width / 2f - playerX * scale
+                val rawCamY = size.height / 2f - playerY * scale
+                val minCamX = (size.width - mapDrawW).coerceAtMost(0f)
+                val minCamY = (size.height - mapDrawH).coerceAtMost(0f)
+                val camOffsetX = rawCamX.coerceIn(minCamX, 0f)
+                val camOffsetY = rawCamY.coerceIn(minCamY, 0f)
 
                 fun worldToScreen(wx: Float, wy: Float) =
                     Offset(wx * scale + camOffsetX, wy * scale + camOffsetY)
 
-                fun worldRectToScreen(r: Rect): Pair<Offset, Size> =
-                    worldToScreen(r.left, r.top) to Size(r.width * scale, r.height * scale)
+                // 1) Draw full wide Goose-Goose-Duck style 2D map artwork
+                drawImage(
+                    image = mapBmp,
+                    dstOffset = IntOffset(camOffsetX.roundToInt(), camOffsetY.roundToInt()),
+                    dstSize = IntSize(mapDrawW, mapDrawH)
+                )
 
-                // 1) Outer dark walls
-                val wallPad = 10f * scale
-                WALKABLE_RECTS.forEach { rect ->
-                    val (topLeft, sz) = worldRectToScreen(rect)
-                    drawRoundRect(
-                        color = Color(0xFF101520),
-                        topLeft = Offset(topLeft.x - wallPad, topLeft.y - wallPad),
-                        size = Size(sz.width + wallPad * 2f, sz.height + wallPad * 2f),
-                        cornerRadius = CornerRadius(14f * scale, 14f * scale)
-                    )
-                }
-
-                // 2) Corridor floors
-                WORLD_CORRIDORS.forEach { rect ->
-                    val (topLeft, sz) = worldRectToScreen(rect)
-                    drawRect(
-                        color = Color(0xFFB8B2A3),
-                        topLeft = topLeft,
-                        size = sz
-                    )
-                }
-
-                // 3) Room floors + subtle tiles
-                WORLD_ROOMS.forEach { room ->
-                    val (topLeft, sz) = worldRectToScreen(room.bounds)
-                    drawRoundRect(
-                        color = room.floorColor,
-                        topLeft = topLeft,
-                        size = sz,
-                        cornerRadius = CornerRadius(8f * scale, 8f * scale)
-                    )
-                    val step = 60f * scale
-                    var tx = topLeft.x + step
-                    while (tx < topLeft.x + sz.width - 4f) {
-                        drawLine(
-                            color = room.tileAccentColor,
-                            start = Offset(tx, topLeft.y),
-                            end = Offset(tx, topLeft.y + sz.height),
-                            strokeWidth = 1.5f
-                        )
-                        tx += step
-                    }
-                    var ty = topLeft.y + step
-                    while (ty < topLeft.y + sz.height - 4f) {
-                        drawLine(
-                            color = room.tileAccentColor,
-                            start = Offset(topLeft.x, ty),
-                            end = Offset(topLeft.x + sz.width, ty),
-                            strokeWidth = 1.5f
-                        )
-                        ty += step
-                    }
-                }
-
-                // 4) Anonymous wall-peek silhouettes in other rooms
+                // 2) Anonymous 5-second wall-peek silhouettes in non-current rooms
                 val demoSilhouettes = listOf(
-                    Offset(450f, 120f + (peekTick % 2) * 20f),
-                    Offset(760f - (peekTick % 2) * 25f, 440f),
-                    Offset(430f + (peekTick % 2) * 30f, 770f)
+                    Offset(672f, 140f + (peekTick % 2) * 18f),  // Hospital
+                    Offset(1010f - (peekTick % 2) * 24f, 150f), // Library
+                    Offset(195f + (peekTick % 2) * 22f, 380f),  // Power Room
+                    Offset(665f + (peekTick % 2) * 26f, 645f)   // Dark Alley
                 )
                 demoSilhouettes.forEach { pos ->
                     val sameRoom = WORLD_ROOMS.any { it.bounds.contains(pos) && it.bounds.contains(Offset(playerX, playerY)) }
@@ -305,9 +292,9 @@ fun MafiaMapPlayArea(
                     }
                 }
 
-                // 5) Real Nano-Banana Pickle character sprite with bounce & directional flip!
+                // 3) Draw Pickle character sprite with walk bounce & directional flip
                 val playerScreen = worldToScreen(playerX, playerY)
-                val bobOffset = if (isMoving) abs(sin(walkPhase)) * 6f * scale else 0f
+                val bobOffset = if (isMoving) abs(sin(walkPhase)) * 5.5f * scale else 0f
                 val tiltDeg = if (isMoving) sin(walkPhase) * 5f else 0f
                 drawPickleSprite(
                     bitmap = currentPickleBmp,
@@ -319,8 +306,9 @@ fun MafiaMapPlayArea(
                 )
             }
 
-            // Mini-map overlay in top-right corner
+            // Real-image Mini-map overlay in top-right corner
             MiniMapOverlay(
+                mapBmp = mapBmp,
                 playerX = playerX,
                 playerY = playerY,
                 modifier = Modifier
@@ -329,7 +317,7 @@ fun MafiaMapPlayArea(
             )
         }
 
-        // Bottom control row: Circular 8-way pad + Role hint
+        // Bottom control row: Circular 8-way pad + Guide
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -350,13 +338,13 @@ fun MafiaMapPlayArea(
                 verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Text(
-                    text = "🥒 피클 캐릭터 이동",
+                    text = "🗺️ 구스구스덕 넓은 맵 (8개 방)",
                     color = Color.White,
-                    fontSize = 13.5.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "• 기본 초록 피클(ㅍ)과 ㄱ·ㅂ·ㅎ 피클을 위에서 바꿔볼 수 있어요.\n• 동그라미 패드로 8방향 이동!\n• 회색 실루엣은 5초 투시 감지입니다.",
+                    text = "• 광장·병원·사무소·도서관·발전실·식당·뒷골목·창고를 순환 복도로 이동하세요!\n• 우측 상단 미니맵에 내 위치가 표시됩니다.",
                     color = Color(0xFFC5D4EA),
                     fontSize = 11.5.sp,
                     lineHeight = 16.sp
@@ -367,8 +355,8 @@ fun MafiaMapPlayArea(
 }
 
 private fun DrawScope.drawAnonymousSilhouette(center: Offset, scale: Float) {
-    val w = 26f * scale
-    val h = 38f * scale
+    val w = 22f * scale
+    val h = 32f * scale
     drawOval(
         color = Color(0x55000000),
         topLeft = Offset(center.x - w * 0.55f, center.y + h * 0.35f),
@@ -385,7 +373,7 @@ private fun DrawScope.drawAnonymousSilhouette(center: Offset, scale: Float) {
         topLeft = Offset(center.x - w / 2f, center.y - h / 2f),
         size = Size(w, h),
         cornerRadius = CornerRadius(w / 2f, w / 2f),
-        style = Stroke(width = 2.5f * scale)
+        style = Stroke(width = 2.2f * scale)
     )
 }
 
@@ -397,14 +385,13 @@ private fun DrawScope.drawPickleSprite(
     scale: Float,
     facingRight: Boolean
 ) {
-    val spriteSize = (78f * scale).roundToInt().coerceAtLeast(32)
+    val spriteSize = (56f * scale).roundToInt().coerceAtLeast(28)
     val shadowW = spriteSize * 0.58f
     val shadowH = spriteSize * 0.16f
 
-    // Ground shadow stays anchored on the floor
     drawOval(
-        color = Color(0x55000000),
-        topLeft = Offset(center.x - shadowW / 2f, center.y + spriteSize * 0.36f),
+        color = Color(0x66000000),
+        topLeft = Offset(center.x - shadowW / 2f, center.y + spriteSize * 0.34f),
         size = Size(shadowW, shadowH)
     )
 
@@ -426,31 +413,37 @@ private fun DrawScope.drawPickleSprite(
 
 @Composable
 private fun MiniMapOverlay(
+    mapBmp: ImageBitmap,
     playerX: Float,
     playerY: Float,
     modifier: Modifier = Modifier
 ) {
     Box(
         modifier = modifier
-            .size(76.dp)
+            .width(104.dp)
+            .height(60.dp)
             .clip(RoundedCornerShape(10.dp))
-            .background(Color(0xCC101827))
+            .background(Color(0xDD101827))
             .border(1.5.dp, Color(0xFF4B6287), RoundedCornerShape(10.dp))
-            .padding(6.dp)
+            .padding(3.dp)
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val s = size.width / 900f
-            WALKABLE_RECTS.forEach { r ->
-                drawRect(
-                    color = Color(0xFF6B81A3),
-                    topLeft = Offset(r.left * s, r.top * s),
-                    size = Size(r.width * s, r.height * s)
-                )
-            }
+            drawImage(
+                image = mapBmp,
+                dstOffset = IntOffset.Zero,
+                dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt())
+            )
+            val px = (playerX / WORLD_W) * size.width
+            val py = (playerY / WORLD_H) * size.height
+            drawCircle(
+                color = Color(0xFF101827),
+                radius = 5.2f,
+                center = Offset(px, py)
+            )
             drawCircle(
                 color = Color(0xFFF3B73F),
-                radius = 4.2f,
-                center = Offset(playerX * s, playerY * s)
+                radius = 3.8f,
+                center = Offset(px, py)
             )
         }
     }
