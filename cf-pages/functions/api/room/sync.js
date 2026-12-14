@@ -93,7 +93,13 @@ export async function onRequestPost(context) {
   return jsonResponse({
     ok: true,
     roomCode: room.roomCode,
+    gameStarted: !!room.gameStarted,
     playerCount: otherPlayers.length + 1,
+    roleId: me.roleId || 'SCOUT',
+    roleName: me.roleName || '⚡ 정찰병',
+    team: me.team || 'CITIZEN',
+    refreshSec: me.refreshSec || 2,
+    disguisedSkinLabel: me.disguisedUntil && me.disguisedUntil > nowMs ? me.disguisedSkinLabel : null,
     picklePaired: !!me.picklePaired,
     picklePairClicks: me.picklePairClicks || 0,
     lastPickleCheckAt: me.lastPickleCheckAt,

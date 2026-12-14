@@ -1,4 +1,5 @@
 import { getRoom, saveRoom } from './_shared.js';
+import { getRoleMeta } from './_roles.js';
 
 function escapeHtml(s) {
   return String(s ?? '')
@@ -34,10 +35,19 @@ export async function onRequestGet(context) {
   }
 
   // Combine real multiplayer players in the same room + local NPC observations
+  // Apply Chameleon disguise to what Pickle sees (unless viewer is Inspector!)
+  const nowMs = Date.now();
+  const myRoleMeta = me ? getRoleMeta(me.roleId) : getRoleMeta('SCOUT');
   const realNearby = me
     ? otherActive
         .filter((p) => p.ownerRoom === me.ownerRoom || Math.hypot((p.ownerX ?? 0) - (me.ownerX ?? 0), (p.ownerY ?? 0) - (me.ownerY ?? 0)) < 210)
-        .map((p) => `[실제 유저] ${p.ownerName} (${p.skinLabel}, ${p.ownerRoom})`)
+        .map((p) => {
+          const isDisguised = p.disguisedUntil && p.disguisedUntil > nowMs && p.disguisedSkinLabel;
+          const shownSkin = isDisguised
+            ? (myRoleMeta.id === 'INSPECTOR' ? `${p.skinLabel} [⚠️ ${p.disguisedSkinLabel} 위장 감지!]` : p.disguisedSkinLabel)
+            : p.skinLabel;
+          return `[실제 유저] ${p.ownerName} (${shownSkin}, ${p.ownerRoom})`;
+        })
     : [];
   const npcNearby = me && Array.isArray(me.visibleNpcs) ? me.visibleNpcs : [];
   const combinedVisible = [...realNearby, ...npcNearby];
@@ -87,6 +97,7 @@ export async function onRequestGet(context) {
     <section class="card live" aria-label="주인 주변 실시간 관측 요약">
       <h2>👁️ 현재 실시간 관측 데이터 (접속 인원: ${otherActive.length + 1}명)</h2>
       <div class="kv"><strong>방 코드:</strong> <span id="room-code">${escapeHtml(room.roomCode)}</span></div>
+      <div class="kv"><strong>내 직업:</strong> <span id="my-role">${escapeHtml(myRoleMeta.name)}</span> (진영: ${escapeHtml(myRoleMeta.teamLabel)} / 시야 갱신: ${escapeHtml(myRoleMeta.refreshSec)}초)</div>
       <div class="kv"><strong>내 주인:</strong> ${escapeHtml(me.ownerName)} (${escapeHtml(me.skinLabel || '🟢 ㅍ(기본)')})</div>
       <div class="kv"><strong>주인 현재 위치:</strong> <span id="owner-room">${escapeHtml(me.ownerRoom)}</span> (좌표 ${escapeHtml(me.ownerX)}, ${escapeHtml(me.ownerY)})</div>
       <div class="kv"><strong>눈앞에 보이는 인물:</strong> <span id="visible-npcs">${escapeHtml(visibleText)}</span></div>
@@ -97,10 +108,11 @@ export async function onRequestGet(context) {
     </section>
 
     <section class="card" aria-label="피클 조작 버튼">
-      <h2>🎮 피클 전용 액션</h2>
+      <h2>🎮 피클 전용 액션 (${escapeHtml(myRoleMeta.name)})</h2>
+      <p class="muted">${escapeHtml(myRoleMeta.desc)}</p>
       <div class="btns">
         <button id="btn-pair" type="button" aria-label="피클 페어링 확인">✅ 피클 페어링 확인</button>
-        <button id="btn-scan" type="button" aria-label="투시 스킬 사용">👁️ 투시 스킬 사용</button>
+        <button id="btn-scan" type="button" aria-label="${escapeHtml(myRoleMeta.skillLabel)}">${escapeHtml(myRoleMeta.skillLabel)}</button>
       </div>
       <div id="status-box" role="status">${escapeHtml(me.lastSkillLog || '상태: 버튼 클릭 대기 중')}</div>
     </section>
@@ -154,11 +166,11 @@ export async function onRequestGet(context) {
         const res = await fetch('/api/room/skill', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ roomCode, pairToken, skillName: '👁️ 벽 너머 투시 스캔' })
+          body: JSON.stringify({ roomCode, pairToken, skillId: ${JSON.stringify(myRoleMeta.skillId)} })
         });
         const data = await res.json();
         if (data.ok) {
-          document.getElementById('status-box').textContent = data.lastSkillLog + ' — 벽 너머: ' + (data.wallPeekSummary || '기척 없음');
+          document.getElementById('status-box').textContent = data.lastSkillLog;
         }
       });
     }

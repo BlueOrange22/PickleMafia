@@ -319,16 +319,37 @@ private fun HomeTabScreen(
                         }
                     } else {
                         Text(
-                            text = "방 코드: ${current.roomCode}\n내 닉네임: ${current.ownerName}\n내 피클 상태: ${if (current.picklePaired) "✅ 연결됨 (${current.picklePairClicks}회 확인)" else "⏳ 피클 접속 대기 중"}",
+                            text = "방 코드: ${current.roomCode}\n내 닉네임: ${current.ownerName}\n배정 직업: ${current.roleName} (갱신 ${current.refreshSec}초)\n내 피클 상태: ${if (current.picklePaired) "✅ 연결됨 (${current.picklePairClicks}회 확인)" else "⏳ 피클 접속 대기 중"}",
                             fontSize = 13.5.sp,
                             lineHeight = 20.sp
                         )
                         if (!current.lastSkillLog.isNullOrBlank()) {
                             Text(
-                                text = "최근 피클 스킬: ${current.lastSkillLog}",
+                                text = "최근 스킬: ${current.lastSkillLog}",
                                 color = Color(0xFFF3B73F),
                                 fontSize = 12.sp
                             )
+                        }
+                        Button(
+                            onClick = {
+                                isBusy = true
+                                lobbyError = null
+                                scope.launch {
+                                    val res = PairingClient.startGame(current)
+                                    isBusy = false
+                                    res.onSuccess { updated ->
+                                        liveSession = updated
+                                        Toast.makeText(context, "직업 배정 완료: ${updated.roleName}", Toast.LENGTH_SHORT).show()
+                                    }.onFailure { err ->
+                                        lobbyError = "게임 시작 실패: ${err.localizedMessage}"
+                                    }
+                                }
+                            },
+                            enabled = !isBusy,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF3B73F), contentColor = Color(0xFF162032))
+                        ) {
+                            Text(if (current.gameStarted) "🎲 4직업 다시 무작위 배정" else "🎮 4직업 배정 & 게임 시작", fontWeight = FontWeight.ExtraBold)
                         }
                         Button(
                             onClick = {

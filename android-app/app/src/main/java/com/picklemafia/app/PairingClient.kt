@@ -30,6 +30,12 @@ data class LiveRoomSession(
     val eyesUrl: String,
     val invitePrompt: String,
     val playerCount: Int = 1,
+    val gameStarted: Boolean = false,
+    val roleId: String = "SCOUT",
+    val roleName: String = "⚡ 정찰병",
+    val team: String = "CITIZEN",
+    val refreshSec: Int = 2,
+    val disguisedSkinLabel: String? = null,
     val picklePaired: Boolean = false,
     val picklePairClicks: Int = 0,
     val lastSkillLog: String? = null,
@@ -181,6 +187,12 @@ object PairingClient {
                 }
                 session.copy(
                     playerCount = json.optInt("playerCount", others.size + 1),
+                    gameStarted = json.optBoolean("gameStarted", session.gameStarted),
+                    roleId = json.optString("roleId", session.roleId),
+                    roleName = json.optString("roleName", session.roleName),
+                    team = json.optString("team", session.team),
+                    refreshSec = json.optInt("refreshSec", session.refreshSec),
+                    disguisedSkinLabel = json.optString("disguisedSkinLabel", "").ifEmpty { null },
                     picklePaired = json.optBoolean("picklePaired", session.picklePaired),
                     picklePairClicks = json.optInt("picklePairClicks", session.picklePairClicks),
                     lastSkillLog = json.optString("lastSkillLog", "").ifEmpty { session.lastSkillLog },
@@ -189,6 +201,67 @@ object PairingClient {
             }
         } catch (_: Exception) {
             session
+        }
+    }
+
+    suspend fun startGame(
+        session: LiveRoomSession,
+        roleOverride: String? = null
+    ): Result<LiveRoomSession> = withContext(Dispatchers.IO) {
+        try {
+            val payload = JSONObject().apply {
+                put("roomCode", session.roomCode)
+                put("pairToken", session.pairToken)
+                if (!roleOverride.isNullOrBlank()) put("roleOverride", roleOverride)
+            }
+            val req = Request.Builder()
+                .url("$BASE_URL/api/room/start")
+                .post(payload.toString().toRequestBody(JSON_MEDIA))
+                .build()
+            client.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) {
+                    return@withContext Result.failure(IllegalStateException("HTTP ${res.code}"))
+                }
+                val json = JSONObject(res.body?.string().orEmpty())
+                val roleObj = json.optJSONObject("myRole")
+                Result.success(
+                    session.copy(
+                        gameStarted = true,
+                        roleId = roleObj?.optString("roleId", session.roleId) ?: session.roleId,
+                        roleName = roleObj?.optString("roleName", session.roleName) ?: session.roleName,
+                        team = roleObj?.optString("team", session.team) ?: session.team,
+                        refreshSec = roleObj?.optInt("refreshSec", session.refreshSec) ?: session.refreshSec
+                    )
+                )
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun useSkill(
+        session: LiveRoomSession,
+        skillId: String
+    ): Result<String> = withContext(Dispatchers.IO) {
+        try {
+            val payload = JSONObject().apply {
+                put("roomCode", session.roomCode)
+                put("pairToken", session.pairToken)
+                put("skillId", skillId)
+            }
+            val req = Request.Builder()
+                .url("$BASE_URL/api/room/skill")
+                .post(payload.toString().toRequestBody(JSON_MEDIA))
+                .build()
+            client.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) {
+                    return@withContext Result.failure(IllegalStateException("HTTP ${res.code}"))
+                }
+                val json = JSONObject(res.body?.string().orEmpty())
+                Result.success(json.optString("lastSkillLog", "스킬 실행 완료"))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
         }
     }
 }

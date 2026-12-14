@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -55,6 +56,20 @@ private enum class PickleRoleSkin(val label: String, val drawableRes: Int) {
     RED_G("🔴 ㄱ", R.drawable.pickle_red_g),
     BLUE_B("🔵 ㅂ", R.drawable.pickle_blue_b),
     LAVENDER_H("🟣 ㅎ", R.drawable.pickle_lavender_h)
+}
+
+private enum class GameRole(
+    val id: String,
+    val shortLabel: String,
+    val fullName: String,
+    val refreshSec: Int,
+    val skillId: String,
+    val skillBtnLabel: String
+) {
+    CHAMELEON_MAFIA("CHAMELEON_MAFIA", "🎨카멜레온", "🎨 카멜레온 마피아", 10, "CHAMELEON", "🎨 15초 색깔 위장"),
+    INSPECTOR("INSPECTOR", "🔍감식관", "🔍 감식관", 10, "INSPECT", "🔍 진실의 눈 감식"),
+    DOCTOR("DOCTOR", "🩺의사", "🩺 의사", 5, "PROTECT", "🩺 15초 아군 보호"),
+    SCOUT("SCOUT", "⚡정찰병", "⚡ 정찰병", 2, "FAST_SCAN", "⚡ 초고속 스캔")
 }
 
 private data class PatrolNpc(
@@ -207,6 +222,18 @@ fun MafiaMapPlayArea(
     // Default character is the green base Pickle ('ㅍ')
     var selectedSkin by remember { mutableStateOf(PickleRoleSkin.GREEN_P) }
 
+    // Local test role (synced automatically when live room assigns a role)
+    var localRole by remember { mutableStateOf(GameRole.SCOUT) }
+    val activeRole = remember(liveSession?.roleId, liveSession?.gameStarted, localRole) {
+        if (liveSession?.gameStarted == true) {
+            GameRole.entries.firstOrNull { it.id == liveSession.roleId } ?: localRole
+        } else {
+            localRole
+        }
+    }
+    val scope = rememberCoroutineScope()
+    var skillNotice by remember { mutableStateOf<String?>(null) }
+
     val mapBmp = ImageBitmap.imageResource(id = R.drawable.map_wide_manor)
     val greenPBmp = ImageBitmap.imageResource(id = R.drawable.pickle_green_p)
     val redGBmp = ImageBitmap.imageResource(id = R.drawable.pickle_red_g)
@@ -305,8 +332,8 @@ fun MafiaMapPlayArea(
         }
     }
 
-    // Periodic Pickle observation briefing loop (simulates Pickle explaining surroundings to blind owner)
-    LaunchedEffect(Unit) {
+    // Periodic Pickle observation briefing loop — respects activeRole.refreshSec (2s / 5s / 10s)!
+    LaunchedEffect(activeRole.id) {
         while (true) {
             val myRoom = currentRoomOf(playerX, playerY)
             val myRoomLabel = myRoom?.shortName ?: "복도"
@@ -316,11 +343,12 @@ fun MafiaMapPlayArea(
                 sameRoom || dist < 210f
             }
 
+            val prefix = "🥒 피클(${activeRole.refreshSec}초)"
             pickleBriefing = if (nearbyVisible.isNotEmpty()) {
                 val first = nearbyVisible.minBy { hypot(it.x - playerX, it.y - playerY) }
                 val dirText = relativeDirectionText(playerX, playerY, first.x, first.y)
                 val extra = if (nearbyVisible.size > 1) " 외 ${nearbyVisible.size - 1}명" else ""
-                "🥒 피클: \"주인님! $dirText 쪽에 ${first.npc.displayName}${extra}이(가) 보여요!\""
+                "$prefix: \"주인님! $dirText 쪽에 ${first.npc.displayName}${extra}이(가) 보여요!\""
             } else {
                 val otherRooms = npcStates
                     .mapNotNull { currentRoomOf(it.x, it.y)?.shortName }
@@ -328,12 +356,12 @@ fun MafiaMapPlayArea(
                     .take(2)
                     .joinToString("·")
                 if (otherRooms.isNotEmpty()) {
-                    "🥒 피클: \"$myRoomLabel 주변엔 아무도 없어요. 벽 너머(${otherRooms}) 쪽에 기척이 느껴져요.\""
+                    "$prefix: \"$myRoomLabel 주변엔 아무도 없어요. 벽 너머(${otherRooms}) 쪽에 기척이 느껴져요.\""
                 } else {
-                    "🥒 피클: \"$myRoomLabel 주변이 조용해요. 계속 살피고 있을게요.\""
+                    "$prefix: \"$myRoomLabel 주변이 조용해요. 계속 살피고 있을게요.\""
                 }
             }
-            delay(1200L)
+            delay(activeRole.refreshSec * 1000L)
         }
     }
 
@@ -584,7 +612,7 @@ fun MafiaMapPlayArea(
             )
         }
 
-        // Bottom control row: 8-way circular pad + compact skin switcher
+        // Bottom control row: 8-way circular pad + 4-role switcher & skill action
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -599,41 +627,103 @@ fun MafiaMapPlayArea(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(start = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                    .padding(start = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                // Compact 2x2 Pickle character switcher
+                // 4-Role selector chips (2x2) showing refresh speed
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    listOf(PickleRoleSkin.GREEN_P, PickleRoleSkin.RED_G).forEach { skin ->
-                        SkinMiniChip(
-                            skin = skin,
-                            active = skin == selectedSkin,
-                            accentYellow = accentYellow,
-                            onClick = { selectedSkin = skin },
-                            modifier = Modifier.weight(1f)
-                        )
+                    listOf(GameRole.CHAMELEON_MAFIA, GameRole.INSPECTOR).forEach { role ->
+                        val active = role == activeRole
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(if (active) Color(0xFF5FA838) else Color(0xFF213049))
+                                .border(1.dp, if (active) accentYellow else Color(0xFF3A4F73), RoundedCornerShape(7.dp))
+                                .clickable {
+                                    localRole = role
+                                    skillNotice = "${role.fullName} 선택 (피클 갱신 ${role.refreshSec}초)"
+                                }
+                                .padding(vertical = 5.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "${role.shortLabel}(${role.refreshSec}초)",
+                                color = Color.White,
+                                fontSize = 10.5.sp,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    listOf(PickleRoleSkin.BLUE_B, PickleRoleSkin.LAVENDER_H).forEach { skin ->
-                        SkinMiniChip(
-                            skin = skin,
-                            active = skin == selectedSkin,
-                            accentYellow = accentYellow,
-                            onClick = { selectedSkin = skin },
-                            modifier = Modifier.weight(1f)
-                        )
+                    listOf(GameRole.DOCTOR, GameRole.SCOUT).forEach { role ->
+                        val active = role == activeRole
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(if (active) Color(0xFF5FA838) else Color(0xFF213049))
+                                .border(1.dp, if (active) accentYellow else Color(0xFF3A4F73), RoundedCornerShape(7.dp))
+                                .clickable {
+                                    localRole = role
+                                    skillNotice = "${role.fullName} 선택 (피클 갱신 ${role.refreshSec}초)"
+                                }
+                                .padding(vertical = 5.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "${role.shortLabel}(${role.refreshSec}초)",
+                                color = Color.White,
+                                fontSize = 10.5.sp,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
+
+                // Active Role Skill trigger button
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(accentYellow)
+                        .clickable {
+                            val sess = liveSession
+                            if (sess != null) {
+                                scope.launch {
+                                    val res = PairingClient.useSkill(sess, activeRole.skillId)
+                                    res.onSuccess { msg -> skillNotice = msg }
+                                        .onFailure { skillNotice = "${activeRole.skillBtnLabel} 실행!" }
+                                }
+                            } else {
+                                skillNotice = when (activeRole) {
+                                    GameRole.CHAMELEON_MAFIA -> "🎨 15초간 다른 피클 색깔로 위장했습니다!"
+                                    GameRole.INSPECTOR -> "🔍 진실의 눈으로 현재 방 위장 여부를 감식했습니다!"
+                                    GameRole.DOCTOR -> "🩺 15초간 현재 방 아군을 보호합니다!"
+                                    GameRole.SCOUT -> "⚡ 2초 초고속 벽 너머 투시 스캔 완료!"
+                                }
+                            }
+                        }
+                        .padding(vertical = 7.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = activeRole.skillBtnLabel,
+                        color = Color(0xFF162032),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+
                 Text(
-                    text = if (blindOwnerMode) {
-                        "🙈 앞이 안 보여요! 위 피클 설명과 👣파동만 보고 추리해 보세요."
-                    } else {
-                        "🥒 피클의 시야로 순찰 중인 다른 피클들이 보입니다!"
-                    },
+                    text = skillNotice ?: liveSession?.lastSkillLog ?: "직업을 눌러 갱신 속도(2·5·10초)와 스킬을 테스트해 보세요!",
                     color = Color(0xFFC5D4EA),
                     fontSize = 10.5.sp,
-                    lineHeight = 14.sp
+                    lineHeight = 13.5.sp,
+                    maxLines = 2
                 )
             }
         }
