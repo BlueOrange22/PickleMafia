@@ -1,48 +1,38 @@
 export const ROLES = {
-  CHAMELEON_MAFIA: {
-    id: 'CHAMELEON_MAFIA',
-    name: '🎨 카멜레온 마피아',
-    team: 'MAFIA',
-    teamLabel: '마피아',
-    refreshSec: 10,
-    skillId: 'CHAMELEON',
-    skillLabel: '🎨 색깔 위장 (15초)',
-    desc: '15초간 다른 캐릭터 색깔로 위장해 상대 피클의 눈을 속입니다. (패널티: 피클 갱신 10초)'
-  },
-  INSPECTOR: {
-    id: 'INSPECTOR',
-    name: '🔍 감식관',
-    team: 'CITIZEN',
-    teamLabel: '시민',
-    refreshSec: 10,
-    skillId: 'INSPECT',
-    skillLabel: '🔍 진실의 눈 감식',
-    desc: '카멜레온 위장을 꿰뚫고 같은 방 대상의 진짜 색깔과 진영을 판별합니다. (패널티: 피클 갱신 10초)'
-  },
-  DOCTOR: {
-    id: 'DOCTOR',
-    name: '🩺 의사',
-    team: 'CITIZEN',
-    teamLabel: '시민',
-    refreshSec: 5,
-    skillId: 'PROTECT',
-    skillLabel: '🩺 보호 & 흔적 감식',
-    desc: '15초간 같은 방 아군을 보호하고 현장의 진짜 색깔 흔적을 확인합니다. (표준: 피클 갱신 5초)'
-  },
-  SCOUT: {
-    id: 'SCOUT',
-    name: '⚡ 정찰병',
-    team: 'CITIZEN',
-    teamLabel: '시민',
+  MAFIA_A: {
+    id: 'MAFIA_A',
+    name: '🗡️ 라이벌 마피아 A',
+    team: 'MAFIA_A',
+    teamLabel: '라이벌 마피아 A',
     refreshSec: 2,
-    skillId: 'FAST_SCAN',
-    skillLabel: '⚡ 초고속 벽 너머 스캔',
-    desc: '특수 공격·감식은 없지만 2초 초고속 피클 시야로 가장 빠르게 동선을 추적합니다!'
+    skillId: 'CHAMELEON',
+    skillLabel: '🎨 15초 색깔 위장',
+    desc: 'AI 시민들 사이에서 AI인 척 연기하며 라이벌 마피아 B보다 오래 살아남아 단독 승리하세요!'
+  },
+  MAFIA_B: {
+    id: 'MAFIA_B',
+    name: '🗡️ 라이벌 마피아 B',
+    team: 'MAFIA_B',
+    teamLabel: '라이벌 마피아 B',
+    refreshSec: 2,
+    skillId: 'CHAMELEON',
+    skillLabel: '🎨 15초 색깔 위장',
+    desc: 'AI 시민들 사이에서 AI인 척 연기하며 라이벌 마피아 A를 추방시키고 단독 승리하세요!'
+  },
+  DODO: {
+    id: 'DODO',
+    name: '🐦 훼방꾼 도도새',
+    team: 'DODO',
+    teamLabel: '중립 도도새',
+    refreshSec: 2,
+    skillId: 'TAUNT',
+    skillLabel: '🎭 수상한 척 어그로',
+    desc: '마피아에게 암살당하지 않고, 광장 투표로 자신이 추방당하면 즉시 단독 승리!'
   }
 };
 
-export const ROLE_ORDER = ['CHAMELEON_MAFIA', 'INSPECTOR', 'DOCTOR', 'SCOUT'];
+export const ROLE_ORDER = ['MAFIA_A', 'MAFIA_B', 'DODO'];
 
 export function getRoleMeta(roleId) {
-  return ROLES[roleId] || ROLES.SCOUT;
+  return ROLES[roleId] || ROLES.MAFIA_A;
 }

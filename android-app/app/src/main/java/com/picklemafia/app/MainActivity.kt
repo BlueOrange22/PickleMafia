@@ -349,7 +349,7 @@ private fun HomeTabScreen(
                             modifier = Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF3B73F), contentColor = Color(0xFF162032))
                         ) {
-                            Text(if (current.gameStarted) "🎲 4직업 다시 무작위 배정" else "🎮 4직업 배정 & 게임 시작", fontWeight = FontWeight.ExtraBold)
+                            Text(if (current.gameStarted) "🎲 3인 PvP 역할 다시 무작위 배정" else "🎮 3인 PvP 역할 배정 & 게임 시작", fontWeight = FontWeight.ExtraBold)
                         }
                         Button(
                             onClick = {

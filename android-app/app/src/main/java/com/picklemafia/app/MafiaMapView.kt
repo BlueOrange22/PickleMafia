@@ -17,7 +17,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -51,28 +50,25 @@ private data class MapRoom(
     val bounds: Rect
 )
 
-private enum class PickleRoleSkin(val label: String, val drawableRes: Int) {
-    GREEN_P("🟢 ㅍ(기본)", R.drawable.pickle_green_p),
+enum class PickleRoleSkin(val label: String, val drawableRes: Int) {
+    GREEN_P("🟢 ㅍ", R.drawable.pickle_green_p),
     RED_G("🔴 ㄱ", R.drawable.pickle_red_g),
     BLUE_B("🔵 ㅂ", R.drawable.pickle_blue_b),
     LAVENDER_H("🟣 ㅎ", R.drawable.pickle_lavender_h)
 }
 
-private enum class GameRole(
+enum class PvpHumanRole(
     val id: String,
     val shortLabel: String,
     val fullName: String,
-    val refreshSec: Int,
-    val skillId: String,
-    val skillBtnLabel: String
+    val isMafia: Boolean
 ) {
-    CHAMELEON_MAFIA("CHAMELEON_MAFIA", "🎨카멜레온", "🎨 카멜레온 마피아", 10, "CHAMELEON", "🎨 15초 색깔 위장"),
-    INSPECTOR("INSPECTOR", "🔍감식관", "🔍 감식관", 10, "INSPECT", "🔍 진실의 눈 감식"),
-    DOCTOR("DOCTOR", "🩺의사", "🩺 의사", 5, "PROTECT", "🩺 15초 아군 보호"),
-    SCOUT("SCOUT", "⚡정찰병", "⚡ 정찰병", 2, "FAST_SCAN", "⚡ 초고속 스캔")
+    MAFIA_A("MAFIA_A", "🗡️마피아A", "🗡️ 라이벌 마피아 A", true),
+    MAFIA_B("MAFIA_B", "🗡️마피아B", "🗡️ 라이벌 마피아 B", true),
+    DODO("DODO", "🐦도도새", "🐦 훼방꾼 도도새", false)
 }
 
-private data class PatrolNpc(
+data class AiCitizenSpec(
     val id: String,
     val displayName: String,
     val skin: PickleRoleSkin,
@@ -80,13 +76,15 @@ private data class PatrolNpc(
     val speed: Float
 )
 
-private data class NpcRuntimeState(
-    val npc: PatrolNpc,
+data class AiCitizenState(
+    val spec: AiCitizenSpec,
     val x: Float,
     val y: Float,
     val wpIndex: Int,
     val facingRight: Boolean,
-    val walkPhase: Float
+    val walkPhase: Float,
+    val alive: Boolean = true,
+    val bodyReported: Boolean = false
 )
 
 // 8 themed rooms mapped directly onto map_wide_manor.jpg (1344 x 756)
@@ -122,42 +120,67 @@ private val WORLD_CORRIDORS = listOf(
 
 private val WALKABLE_RECTS: List<Rect> = WORLD_ROOMS.map { it.bounds } + WORLD_CORRIDORS
 
-private val TEST_NPCS = listOf(
-    PatrolNpc(
-        id = "npc_red",
-        displayName = "빨강 ㄱ 피클",
+// 5 Autonomous AI Citizens (Jury & Witnesses) patrolling the 8-room map at 60fps
+private val FIVE_AI_CITIZENS = listOf(
+    AiCitizenSpec(
+        id = "ai_alpha",
+        displayName = "🤖 알파",
         skin = PickleRoleSkin.RED_G,
         waypoints = listOf(
-            Offset(672f, 310f), // Plaza North
-            Offset(672f, 130f), // Hospital
-            Offset(350f, 130f), // Office
-            Offset(672f, 130f), // Hospital
-            Offset(672f, 340f)  // Plaza
+            Offset(672f, 310f),
+            Offset(672f, 130f),
+            Offset(350f, 130f),
+            Offset(672f, 130f)
         ),
         speed = 2.0f
     ),
-    PatrolNpc(
-        id = "npc_blue",
-        displayName = "파랑 ㅂ 피클",
+    AiCitizenSpec(
+        id = "ai_beta",
+        displayName = "🤖 베타",
         skin = PickleRoleSkin.BLUE_B,
         waypoints = listOf(
-            Offset(1010f, 140f), // Library
-            Offset(1200f, 155f), // NE Corridor
-            Offset(1200f, 375f), // Dining
-            Offset(760f, 375f),  // Plaza East
-            Offset(1200f, 375f)
+            Offset(1010f, 140f),
+            Offset(1200f, 155f),
+            Offset(1200f, 375f),
+            Offset(760f, 375f)
+        ),
+        speed = 1.9f
+    ),
+    AiCitizenSpec(
+        id = "ai_gamma",
+        displayName = "🤖 감마",
+        skin = PickleRoleSkin.LAVENDER_H,
+        waypoints = listOf(
+            Offset(672f, 640f),
+            Offset(1010f, 625f),
+            Offset(672f, 625f),
+            Offset(672f, 495f)
+        ),
+        speed = 1.8f
+    ),
+    AiCitizenSpec(
+        id = "ai_delta",
+        displayName = "🤖 델타",
+        skin = PickleRoleSkin.BLUE_B,
+        waypoints = listOf(
+            Offset(195f, 380f),
+            Offset(145f, 160f),
+            Offset(340f, 160f),
+            Offset(145f, 160f),
+            Offset(195f, 380f),
+            Offset(560f, 375f)
         ),
         speed = 1.85f
     ),
-    PatrolNpc(
-        id = "npc_lavender",
-        displayName = "연파랑 ㅎ 피클",
-        skin = PickleRoleSkin.LAVENDER_H,
+    AiCitizenSpec(
+        id = "ai_epsilon",
+        displayName = "🤖 엡실론",
+        skin = PickleRoleSkin.RED_G,
         waypoints = listOf(
-            Offset(672f, 640f),  // Alley
-            Offset(1010f, 625f), // Storage
-            Offset(672f, 625f),  // Alley
-            Offset(672f, 495f)   // Plaza South
+            Offset(1150f, 380f),
+            Offset(1200f, 640f),
+            Offset(1010f, 640f),
+            Offset(1200f, 640f)
         ),
         speed = 1.75f
     )
@@ -183,57 +206,60 @@ private fun currentRoomOf(x: Float, y: Float): MapRoom? {
 private fun currentRoomName(x: Float, y: Float): String =
     currentRoomOf(x, y)?.label ?: "🚪 순환 복도"
 
-private fun relativeDirectionText(fromX: Float, fromY: Float, toX: Float, toY: Float): String {
-    val dx = toX - fromX
-    val dy = toY - fromY
-    val horiz = when {
-        dx > 45f -> "오른쪽"
-        dx < -45f -> "왼쪽"
-        else -> ""
-    }
-    val vert = when {
-        dy > 45f -> "아래쪽"
-        dy < -45f -> "위쪽"
-        else -> ""
-    }
-    return when {
-        horiz.isNotEmpty() && vert.isNotEmpty() -> "$horiz $vert"
-        horiz.isNotEmpty() -> horiz
-        vert.isNotEmpty() -> vert
-        else -> "바로 코앞"
-    }
-}
-
 @Composable
 fun MafiaMapPlayArea(
     modifier: Modifier = Modifier,
     liveSession: LiveRoomSession? = null,
     onSessionUpdated: (LiveRoomSession) -> Unit = {}
 ) {
+    val scope = rememberCoroutineScope()
+
     // Spawn in Central Plaza just below the meeting bell table
     var playerX by remember { mutableFloatStateOf(672f) }
     var playerY by remember { mutableFloatStateOf(462f) }
     var facingRight by remember { mutableStateOf(true) }
     var walkPhase by remember { mutableFloatStateOf(0f) }
 
-    // Vision mode toggle: true = Blind Owner (default), false = Pickle's Eyes (comparison preview)
-    var blindOwnerMode by remember { mutableStateOf(true) }
+    // Player base skin & Chameleon 15s disguise state
+    val baseSkin = PickleRoleSkin.GREEN_P
+    var disguisedSkin by remember { mutableStateOf<PickleRoleSkin?>(null) }
+    var disguiseRemainSec by remember { mutableIntStateOf(0) }
+    val shownSkin = disguisedSkin ?: baseSkin
 
-    // Default character is the green base Pickle ('ㅍ')
-    var selectedSkin by remember { mutableStateOf(PickleRoleSkin.GREEN_P) }
-
-    // Local test role (synced automatically when live room assigns a role)
-    var localRole by remember { mutableStateOf(GameRole.SCOUT) }
+    // Human 3-player PvP role (synced from live room if game started, else local toggle)
+    var localRole by remember { mutableStateOf(PvpHumanRole.MAFIA_A) }
     val activeRole = remember(liveSession?.roleId, liveSession?.gameStarted, localRole) {
         if (liveSession?.gameStarted == true) {
-            GameRole.entries.firstOrNull { it.id == liveSession.roleId } ?: localRole
+            PvpHumanRole.entries.firstOrNull { it.id == liveSession.roleId } ?: localRole
         } else {
             localRole
         }
     }
-    val scope = rememberCoroutineScope()
-    var skillNotice by remember { mutableStateOf<String?>(null) }
+
+    // Kill cooldown (10s) & action notice
+    var killCooldownSec by remember { mutableIntStateOf(0) }
+    var actionNotice by remember { mutableStateOf("AI 시민 5명이 순찰 중입니다. 들키지 않게 행동하세요!") }
+
+    // 5 AI Citizens patrolling state + real witness logs recorded when they see the player
+    var aiCitizens by remember {
+        mutableStateOf(
+            FIVE_AI_CITIZENS.map { spec ->
+                val start = spec.waypoints.first()
+                AiCitizenState(
+                    spec = spec,
+                    x = start.x,
+                    y = start.y,
+                    wpIndex = 1 % spec.waypoints.size,
+                    facingRight = true,
+                    walkPhase = 0f
+                )
+            }
+        )
+    }
+    var witnessLogs by remember { mutableStateOf<List<String>>(emptyList()) }
+    var meetingBanner by remember { mutableStateOf<String?>(null) }
     var localMeetingOpen by remember { mutableStateOf(false) }
+
     val showMeetingOverlay = localMeetingOpen ||
         liveSession?.phase == "MEETING" ||
         liveSession?.phase == "RESULT"
@@ -254,39 +280,32 @@ fun MafiaMapPlayArea(
     fun skinFromId(id: String): PickleRoleSkin =
         PickleRoleSkin.entries.firstOrNull { it.name == id } ?: PickleRoleSkin.RED_G
 
-    // Patrol NPCs state
-    var npcStates by remember {
-        mutableStateOf(
-            TEST_NPCS.map { npc ->
-                val start = npc.waypoints.first()
-                NpcRuntimeState(
-                    npc = npc,
-                    x = start.x,
-                    y = start.y,
-                    wpIndex = 1 % npc.waypoints.size,
-                    facingRight = true,
-                    walkPhase = 0f
-                )
-            }
-        )
-    }
-
     // Normalized 8-direction movement vector
     var moveVec by remember { mutableStateOf(Offset.Zero) }
     val isMoving = moveVec != Offset.Zero
 
-    // Sound ripple animation phase when an NPC is nearby in Blind Owner mode
-    var ripplePhase by remember { mutableFloatStateOf(0f) }
-
-    // Pickle's live observation briefing text (updated every ~1.2s simulating Pickle's eyes)
-    var pickleBriefing by remember {
-        mutableStateOf("🥒 피클: \"주인님, 중앙 광장에 도착했어요. 주변을 살피고 있어요...\"")
+    // 1s timer for Kill cooldown & Chameleon disguise duration
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1000L)
+            if (killCooldownSec > 0) killCooldownSec--
+            if (disguiseRemainSec > 0) {
+                disguiseRemainSec--
+                if (disguiseRemainSec == 0) {
+                    disguisedSkin = null
+                    actionNotice = "🎨 카멜레온 위장이 해제되었습니다."
+                }
+            }
+        }
     }
 
-    // Smooth 60fps player + NPC patrol movement loop
-    LaunchedEffect(Unit) {
-        val speed = 4.6f
+    // Smooth 60fps player + 5 AI citizens patrol + body discovery loop
+    LaunchedEffect(showMeetingOverlay) {
+        if (showMeetingOverlay) return@LaunchedEffect
+        val speed = 4.7f
         val radius = 14f
+        var witnessTick = 0
+
         while (true) {
             val v = moveVec
             if (v != Offset.Zero) {
@@ -297,111 +316,114 @@ fun MafiaMapPlayArea(
 
                 val nextX = playerX + dx
                 val nextY = playerY + dy
-                if (isWalkable(nextX, playerY, radius)) {
-                    playerX = nextX
-                }
-                if (isWalkable(playerX, nextY, radius)) {
-                    playerY = nextY
-                }
+                if (isWalkable(nextX, playerY, radius)) playerX = nextX
+                if (isWalkable(playerX, nextY, radius)) playerY = nextY
                 walkPhase += 0.35f
             }
 
-            // Advance patrol NPCs
-            npcStates = npcStates.map { st ->
-                val target = st.npc.waypoints[st.wpIndex]
+            // Advance alive AI citizens
+            val updatedList = aiCitizens.map { st ->
+                if (!st.alive) return@map st
+                val target = st.spec.waypoints[st.wpIndex]
                 val dx = target.x - st.x
                 val dy = target.y - st.y
                 val dist = hypot(dx, dy)
-                if (dist <= st.npc.speed + 1f) {
+                if (dist <= st.spec.speed + 1f) {
                     st.copy(
                         x = target.x,
                         y = target.y,
-                        wpIndex = (st.wpIndex + 1) % st.npc.waypoints.size,
+                        wpIndex = (st.wpIndex + 1) % st.spec.waypoints.size,
                         walkPhase = st.walkPhase + 0.25f
                     )
                 } else {
                     val nx = dx / dist
                     val ny = dy / dist
                     st.copy(
-                        x = st.x + nx * st.npc.speed,
-                        y = st.y + ny * st.npc.speed,
+                        x = st.x + nx * st.spec.speed,
+                        y = st.y + ny * st.spec.speed,
                         facingRight = if (abs(nx) > 0.05f) nx > 0f else st.facingRight,
                         walkPhase = st.walkPhase + 0.25f
                     )
                 }
             }
 
-            ripplePhase = (ripplePhase + 0.045f) % 1f
+            // Check if any alive AI citizen discovers an unreported dead body!
+            var discoveredBodyId: String? = null
+            var discovererName: String? = null
+            var bodyRoomLabel: String? = null
+            val bodies = updatedList.filter { !it.alive && !it.bodyReported }
+            if (bodies.isNotEmpty()) {
+                for (citizen in updatedList.filter { it.alive }) {
+                    val hitBody = bodies.firstOrNull { hypot(it.x - citizen.x, it.y - citizen.y) < 92f }
+                    if (hitBody != null) {
+                        discoveredBodyId = hitBody.spec.id
+                        discovererName = citizen.spec.displayName
+                        bodyRoomLabel = currentRoomName(hitBody.x, hitBody.y)
+                        break
+                    }
+                }
+            }
+
+            aiCitizens = if (discoveredBodyId != null) {
+                updatedList.map { if (it.spec.id == discoveredBodyId) it.copy(bodyReported = true) else it }
+            } else {
+                updatedList
+            }
+
+            if (discoveredBodyId != null && discovererName != null && bodyRoomLabel != null) {
+                val alert = "🚨 [시체 발견!] $discovererName 가 $bodyRoomLabel 에서 쓰러진 AI 시민을 발견해 광장 회의를 소집했습니다!"
+                meetingBanner = alert
+                witnessLogs = (witnessLogs + alert).takeLast(8)
+                val sess = liveSession
+                if (sess != null) {
+                    scope.launch {
+                        val updated = PairingClient.setMeetingPhase(sess, "START")
+                        onSessionUpdated(updated)
+                    }
+                } else {
+                    localMeetingOpen = true
+                }
+                break
+            }
+
+            // Every ~1.5s record real spatial witness logs when an alive AI citizen sees the player
+            witnessTick++
+            if (witnessTick % 90 == 0) {
+                val myRoom = currentRoomOf(playerX, playerY)
+                if (myRoom != null) {
+                    val witness = updatedList.firstOrNull { st ->
+                        st.alive && hypot(st.x - playerX, st.y - playerY) < 165f
+                    }
+                    if (witness != null) {
+                        val perceived = shownSkin.label
+                        val logEntry = "${witness.spec.displayName}: ${myRoom.label}에서 $perceived 개체를 목격했습니다."
+                        if (witnessLogs.lastOrNull() != logEntry) {
+                            witnessLogs = (witnessLogs + logEntry).takeLast(8)
+                        }
+                    }
+                }
+            }
+
             delay(16L)
         }
     }
 
-    // Periodic Pickle observation briefing loop — respects activeRole.refreshSec (2s / 5s / 10s)!
-    LaunchedEffect(activeRole.id) {
-        while (true) {
-            val myRoom = currentRoomOf(playerX, playerY)
-            val myRoomLabel = myRoom?.shortName ?: "복도"
-            val nearbyVisible = npcStates.filter { st ->
-                val sameRoom = myRoom != null && currentRoomOf(st.x, st.y)?.id == myRoom.id
-                val dist = hypot(st.x - playerX, st.y - playerY)
-                sameRoom || dist < 210f
-            }
-
-            val prefix = "🥒 피클(${activeRole.refreshSec}초)"
-            pickleBriefing = if (nearbyVisible.isNotEmpty()) {
-                val first = nearbyVisible.minBy { hypot(it.x - playerX, it.y - playerY) }
-                val dirText = relativeDirectionText(playerX, playerY, first.x, first.y)
-                val extra = if (nearbyVisible.size > 1) " 외 ${nearbyVisible.size - 1}명" else ""
-                "$prefix: \"주인님! $dirText 쪽에 ${first.npc.displayName}${extra}이(가) 보여요!\""
-            } else {
-                val otherRooms = npcStates
-                    .mapNotNull { currentRoomOf(it.x, it.y)?.shortName }
-                    .distinct()
-                    .take(2)
-                    .joinToString("·")
-                if (otherRooms.isNotEmpty()) {
-                    "$prefix: \"$myRoomLabel 주변엔 아무도 없어요. 벽 너머(${otherRooms}) 쪽에 기척이 느껴져요.\""
-                } else {
-                    "$prefix: \"$myRoomLabel 주변이 조용해요. 계속 살피고 있을게요.\""
-                }
-            }
-            delay(activeRole.refreshSec * 1000L)
-        }
-    }
-
-    // Sync owner's live position & room state to Cloudflare Pages pairing server every 2s when room is active
+    // Sync live multiplayer room state every 2s when connected
     LaunchedEffect(liveSession?.roomCode, liveSession?.pairToken) {
         val initial = liveSession ?: return@LaunchedEffect
         var current = initial
         while (true) {
-            val myRoom = currentRoomOf(playerX, playerY)
-            val myRoomFull = myRoom?.label ?: "🚪 순환 복도"
-            val nearbyVisible = npcStates.filter { st ->
-                val sameRoom = myRoom != null && currentRoomOf(st.x, st.y)?.id == myRoom.id
-                val dist = hypot(st.x - playerX, st.y - playerY)
-                sameRoom || dist < 210f
-            }.map { st ->
-                val dirText = relativeDirectionText(playerX, playerY, st.x, st.y)
-                "${st.npc.displayName} ($dirText)"
-            }
-            val otherRoomsSummary = npcStates
-                .mapNotNull { currentRoomOf(it.x, it.y)?.shortName }
-                .groupingBy { it }
-                .eachCount()
-                .entries
-                .joinToString(", ") { "${it.key} ${it.value}명" }
-                .ifEmpty { "기척 없음" }
-
+            val myRoomFull = currentRoomName(playerX, playerY)
             current = PairingClient.syncState(
                 session = current,
                 ownerRoom = myRoomFull,
                 ownerX = playerX,
                 ownerY = playerY,
                 facingRight = facingRight,
-                skinId = selectedSkin.name,
-                skinLabel = selectedSkin.label,
-                visibleNpcs = nearbyVisible,
-                wallPeekSummary = otherRoomsSummary
+                skinId = shownSkin.name,
+                skinLabel = shownSkin.label,
+                visibleNpcs = witnessLogs.takeLast(3),
+                wallPeekSummary = "생존 AI 시민 ${aiCitizens.count { it.alive }}명"
             )
             onSessionUpdated(current)
             delay(2000L)
@@ -410,16 +432,19 @@ fun MafiaMapPlayArea(
 
     val remotePlayers = liveSession?.otherPlayers.orEmpty()
     val roomLabel = remember(playerX, playerY) { currentRoomName(playerX, playerY) }
-    val nearbyNpcCount = npcStates.count { hypot(it.x - playerX, it.y - playerY) < 165f } +
-        remotePlayers.count { hypot(it.ownerX - playerX, it.ownerY - playerY) < 165f }
+    val aliveAiCount = aiCitizens.count { it.alive }
+    val killTarget = remember(aiCitizens, playerX, playerY) {
+        aiCitizens.firstOrNull { it.alive && hypot(it.x - playerX, it.y - playerY) < 95f }
+    }
+
     val darkOutline = Color(0xFF232B3A)
     val accentYellow = Color(0xFFF3B73F)
 
     Column(
         modifier = modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(7.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        // Compact Location + Vision Mode Toggle bar
+        // Top Compact Status Bar: Location + Alive AI + Meeting button
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -431,13 +456,9 @@ fun MafiaMapPlayArea(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = if (blindOwnerMode && nearbyNpcCount > 0) {
-                    "$roomLabel  👣기척!"
-                } else {
-                    "위치: $roomLabel"
-                },
-                color = if (blindOwnerMode && nearbyNpcCount > 0) Color(0xFFFF7A70) else accentYellow,
-                fontSize = 12.5.sp,
+                text = "$roomLabel  |  🤖AI ${aliveAiCount}/5",
+                color = accentYellow,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.Bold
             )
 
@@ -445,12 +466,26 @@ fun MafiaMapPlayArea(
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Emergency Meeting / Discussion button
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(if (activeRole.isMafia) Color(0xFF6B2430) else Color(0xFF543C78))
+                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = if (disguiseRemainSec > 0) "🎨위장 ${disguiseRemainSec}s" else activeRole.shortLabel,
+                        color = Color.White,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(7.dp))
                         .background(Color(0xFFD94436))
                         .clickable {
+                            meetingBanner = "🔔 긴급 회의를 소집했습니다! AI 시민 5명 앞에서 AI인 척 연기하세요."
                             val sess = liveSession
                             if (sess != null) {
                                 scope.launch {
@@ -461,58 +496,14 @@ fun MafiaMapPlayArea(
                                 localMeetingOpen = true
                             }
                         }
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
-                    Text(
-                        text = "🔔 회의",
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-
-                // Vision toggle pill: Blind Owner vs Pickle Eyes
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (blindOwnerMode) Color(0xFF3D2E54) else Color(0xFF2F6638))
-                        .border(
-                            1.dp,
-                            if (blindOwnerMode) Color(0xFFB593F5) else Color(0xFF7BE063),
-                            RoundedCornerShape(8.dp)
-                        )
-                        .clickable { blindOwnerMode = !blindOwnerMode }
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = if (blindOwnerMode) "🙈 주인" else "🥒 피클",
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Text("🔔 회의", color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
 
-        // Live Pickle Eyes Briefing Box (주인은 이 설명에 의존해 추리!)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .background(Color(0xFF19263B))
-                .border(1.2.dp, Color(0xFF5FA838), RoundedCornerShape(10.dp))
-                .padding(horizontal = 10.dp, vertical = 7.dp)
-        ) {
-            Text(
-                text = pickleBriefing,
-                color = Color(0xFFE7F5E1),
-                fontSize = 12.sp,
-                lineHeight = 16.sp,
-                fontWeight = FontWeight.Medium
-            )
-        }
-
-        // If Emergency Meeting / Voting phase is active, show full-height MeetingChatOverlay
+        // If Meeting / Voting phase is active, show MeetingChatOverlay with real AI witness logs!
         if (showMeetingOverlay) {
             Box(
                 modifier = Modifier
@@ -522,14 +513,24 @@ fun MafiaMapPlayArea(
             ) {
                 MeetingChatOverlay(
                     liveSession = liveSession,
+                    playerRole = activeRole,
+                    aiCitizens = aiCitizens,
+                    witnessLogs = witnessLogs,
+                    meetingBanner = meetingBanner,
+                    onAiCitizenEjected = { ejectedId ->
+                        aiCitizens = aiCitizens.map { if (it.spec.id == ejectedId) it.copy(alive = false, bodyReported = true) else it }
+                    },
                     onSessionUpdated = onSessionUpdated,
-                    onCloseLocalMeeting = { localMeetingOpen = false }
+                    onCloseLocalMeeting = {
+                        localMeetingOpen = false
+                        meetingBanner = null
+                    }
                 )
             }
             return@Column
         }
 
-        // Wide Goose-Goose-Duck style 2D map viewport (fills remaining space cleanly!)
+        // Full-Vision Goose-Goose-Duck style 8-room 2D Map (Crystal Clear!)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -553,96 +554,82 @@ fun MafiaMapPlayArea(
                 fun worldToScreen(wx: Float, wy: Float) =
                     Offset(wx * scale + camOffsetX, wy * scale + camOffsetY)
 
-                // 1) Draw wide 2D map artwork
+                // 1) Wide 8-room map artwork (Full Vision!)
                 drawImage(
                     image = mapBmp,
                     dstOffset = IntOffset(camOffsetX.roundToInt(), camOffsetY.roundToInt()),
                     dstSize = IntSize(mapDrawW, mapDrawH)
                 )
 
-                // 2) Draw NPCs & real remote players ONLY in Pickle Eyes mode; in Blind Owner mode hide them completely!
-                if (!blindOwnerMode) {
-                    npcStates.forEach { st ->
-                        val sp = worldToScreen(st.x, st.y)
+                val namePaint = android.graphics.Paint().apply {
+                    isAntiAlias = true
+                    textAlign = android.graphics.Paint.Align.CENTER
+                    textSize = 18f * scale
+                    isFakeBoldText = true
+                    color = android.graphics.Color.WHITE
+                }
+
+                // 2) Draw 5 AI Citizens (alive patrol or dead body marker ☠️)
+                aiCitizens.forEach { st ->
+                    val sp = worldToScreen(st.x, st.y)
+                    if (st.alive) {
                         val npcBob = abs(sin(st.walkPhase)) * 4.5f * scale
                         val npcTilt = sin(st.walkPhase) * 4f
                         drawPickleSprite(
-                            bitmap = bitmapFor(st.npc.skin),
+                            bitmap = bitmapFor(st.spec.skin),
                             center = sp,
                             bobOffset = npcBob,
                             tiltDeg = npcTilt,
                             scale = scale,
                             facingRight = st.facingRight
                         )
-                    }
-                    val namePaint = android.graphics.Paint().apply {
-                        isAntiAlias = true
-                        textAlign = android.graphics.Paint.Align.CENTER
-                        textSize = 20f * scale
-                        isFakeBoldText = true
-                        color = android.graphics.Color.WHITE
-                    }
-                    remotePlayers.forEach { rp ->
-                        val sp = worldToScreen(rp.ownerX, rp.ownerY)
-                        drawPickleSprite(
-                            bitmap = bitmapFor(skinFromId(rp.skinId)),
-                            center = sp,
-                            bobOffset = 0f,
-                            tiltDeg = 0f,
-                            scale = scale,
-                            facingRight = rp.facingRight
+                        drawContext.canvas.nativeCanvas.drawText(
+                            st.spec.displayName,
+                            sp.x,
+                            sp.y - 32f * scale,
+                            namePaint
+                        )
+                    } else {
+                        // Fallen body marker on the floor
+                        drawCircle(
+                            color = Color(0xCC9E1B24),
+                            radius = 18f * scale,
+                            center = sp
                         )
                         drawContext.canvas.nativeCanvas.drawText(
-                            rp.ownerName,
+                            "☠️",
                             sp.x,
-                            sp.y - 34f * scale,
+                            sp.y + 7f * scale,
                             namePaint
                         )
                     }
                 }
 
-                // 3) In Blind Owner mode, apply dark sensory veil so only rough room/furniture layout is dimly felt
-                val playerScreen = worldToScreen(playerX, playerY)
-                if (blindOwnerMode) {
-                    val senseRadius = 155f * scale
-                    drawRect(
-                        brush = Brush.radialGradient(
-                            colorStops = arrayOf(
-                                0.0f to Color(0x9E0B101A),
-                                0.55f to Color(0xC8090D16),
-                                1.0f to Color(0xEA060910)
-                            ),
-                            center = playerScreen,
-                            radius = senseRadius * 1.45f
-                        )
+                // 3) Draw real remote human players (Rival Mafia / Dodo)
+                remotePlayers.forEach { rp ->
+                    val sp = worldToScreen(rp.ownerX, rp.ownerY)
+                    drawPickleSprite(
+                        bitmap = bitmapFor(skinFromId(rp.skinId)),
+                        center = sp,
+                        bobOffset = 0f,
+                        tiltDeg = 0f,
+                        scale = scale,
+                        facingRight = rp.facingRight
                     )
-
-                    // Subtle footsteps/presence ripples when an unseen NPC or remote player is nearby (no color/identity!)
-                    val nearbyPositions = npcStates
-                        .filter { hypot(it.x - playerX, it.y - playerY) < 165f }
-                        .map { Offset(it.x, it.y) } +
-                        remotePlayers
-                            .filter { hypot(it.ownerX - playerX, it.ownerY - playerY) < 165f }
-                            .map { Offset(it.ownerX, it.ownerY) }
-
-                    nearbyPositions.forEach { pos ->
-                        val sp = worldToScreen(pos.x, pos.y)
-                        val r1 = (12f + ripplePhase * 34f) * scale
-                        val alpha1 = (1f - ripplePhase) * 0.65f
-                        drawCircle(
-                            color = Color(0xFFFF8A80).copy(alpha = alpha1),
-                            radius = r1,
-                            center = sp,
-                            style = Stroke(width = 2.5f * scale)
-                        )
-                    }
+                    drawContext.canvas.nativeCanvas.drawText(
+                        rp.ownerName,
+                        sp.x,
+                        sp.y - 32f * scale,
+                        namePaint
+                    )
                 }
 
-                // 4) Draw player's own Pickle character sprite
+                // 4) Draw player's own Pickle character (shows disguised skin when Chameleon active!)
+                val playerScreen = worldToScreen(playerX, playerY)
                 val bobOffset = if (isMoving) abs(sin(walkPhase)) * 5.5f * scale else 0f
                 val tiltDeg = if (isMoving) sin(walkPhase) * 5f else 0f
                 drawPickleSprite(
-                    bitmap = bitmapFor(selectedSkin),
+                    bitmap = bitmapFor(shownSkin),
                     center = playerScreen,
                     bobOffset = bobOffset,
                     tiltDeg = tiltDeg,
@@ -664,7 +651,7 @@ fun MafiaMapPlayArea(
             )
         }
 
-        // Bottom control row: 8-way circular pad + 4-role switcher & skill action
+        // Bottom control row: 8-way circular pad + 3-Player PvP role chips & Kill/Disguise/Taunt actions
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -682,9 +669,9 @@ fun MafiaMapPlayArea(
                     .padding(start = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                // 4-Role selector chips (2x2) showing refresh speed
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    listOf(GameRole.CHAMELEON_MAFIA, GameRole.INSPECTOR).forEach { role ->
+                // 3-Role PvP test switcher (Mafia A / Mafia B / Dodo)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    PvpHumanRole.entries.forEach { role ->
                         val active = role == activeRole
                         Box(
                             modifier = Modifier
@@ -694,41 +681,15 @@ fun MafiaMapPlayArea(
                                 .border(1.dp, if (active) accentYellow else Color(0xFF3A4F73), RoundedCornerShape(7.dp))
                                 .clickable {
                                     localRole = role
-                                    skillNotice = "${role.fullName} 선택 (피클 갱신 ${role.refreshSec}초)"
+                                    actionNotice = "${role.fullName} 모드로 전환!"
                                 }
                                 .padding(vertical = 5.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "${role.shortLabel}(${role.refreshSec}초)",
+                                text = role.shortLabel,
                                 color = Color.White,
-                                fontSize = 10.5.sp,
-                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    listOf(GameRole.DOCTOR, GameRole.SCOUT).forEach { role ->
-                        val active = role == activeRole
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(7.dp))
-                                .background(if (active) Color(0xFF5FA838) else Color(0xFF213049))
-                                .border(1.dp, if (active) accentYellow else Color(0xFF3A4F73), RoundedCornerShape(7.dp))
-                                .clickable {
-                                    localRole = role
-                                    skillNotice = "${role.fullName} 선택 (피클 갱신 ${role.refreshSec}초)"
-                                }
-                                .padding(vertical = 5.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "${role.shortLabel}(${role.refreshSec}초)",
-                                color = Color.White,
-                                fontSize = 10.5.sp,
+                                fontSize = 10.sp,
                                 fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                 maxLines = 1
                             )
@@ -736,42 +697,89 @@ fun MafiaMapPlayArea(
                     }
                 }
 
-                // Active Role Skill trigger button
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(accentYellow)
-                        .clickable {
-                            val sess = liveSession
-                            if (sess != null) {
-                                scope.launch {
-                                    val res = PairingClient.useSkill(sess, activeRole.skillId)
-                                    res.onSuccess { msg -> skillNotice = msg }
-                                        .onFailure { skillNotice = "${activeRole.skillBtnLabel} 실행!" }
+                // Role-specific action buttons
+                if (activeRole.isMafia) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val canKill = killTarget != null && killCooldownSec == 0
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (canKill) Color(0xFFD94436) else Color(0xFF3A3038))
+                                .clickable(enabled = canKill) {
+                                    val victim = killTarget ?: return@clickable
+                                    aiCitizens = aiCitizens.map {
+                                        if (it.spec.id == victim.spec.id) it.copy(alive = false) else it
+                                    }
+                                    killCooldownSec = 10
+                                    actionNotice = "🔪 ${victim.spec.displayName} 제거 완료! 다른 AI가 시체를 보기 전에 도망치세요!"
                                 }
-                            } else {
-                                skillNotice = when (activeRole) {
-                                    GameRole.CHAMELEON_MAFIA -> "🎨 15초간 다른 피클 색깔로 위장했습니다!"
-                                    GameRole.INSPECTOR -> "🔍 진실의 눈으로 현재 방 위장 여부를 감식했습니다!"
-                                    GameRole.DOCTOR -> "🩺 15초간 현재 방 아군을 보호합니다!"
-                                    GameRole.SCOUT -> "⚡ 2초 초고속 벽 너머 투시 스캔 완료!"
-                                }
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            val label = when {
+                                killCooldownSec > 0 -> "🔪 쿨타임 ${killCooldownSec}s"
+                                killTarget != null -> "🔪 ${killTarget.spec.displayName} 제거"
+                                else -> "🔪 대상 가까이"
                             }
+                            Text(
+                                text = label,
+                                color = if (canKill) Color.White else Color(0xFF9E8D93),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1
+                            )
                         }
-                        .padding(vertical = 7.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = activeRole.skillBtnLabel,
-                        color = Color(0xFF162032),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
+
+                        Box(
+                            modifier = Modifier
+                                .weight(0.85f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(accentYellow)
+                                .clickable {
+                                    val pool = PickleRoleSkin.entries.filter { it != shownSkin }
+                                    disguisedSkin = pool.random()
+                                    disguiseRemainSec = 15
+                                    actionNotice = "🎨 15초간 ${disguisedSkin!!.label} 색깔로 위장했습니다!"
+                                }
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (disguiseRemainSec > 0) "🎨 ${disguiseRemainSec}s" else "🎨 15초 위장",
+                                color = Color(0xFF162032),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                } else {
+                    // Dodo action: intentionally act suspicious to lure AI votes!
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF8B5CF6))
+                            .clickable {
+                                val logEntry = "⚠️ AI 감시망: $roomLabel 에서 ${shownSkin.label} 개체가 인간처럼 수상하게 배회 중!"
+                                witnessLogs = (witnessLogs + logEntry).takeLast(8)
+                                actionNotice = "🎭 수상한 행동 완료! 회의에서 AI들이 당신을 인간으로 의심할 겁니다."
+                            }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "🎭 수상한 척 어그로 (투표 유도)",
+                            color = Color.White,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
                 }
 
                 Text(
-                    text = skillNotice ?: liveSession?.lastSkillLog ?: "직업을 눌러 갱신 속도(2·5·10초)와 스킬을 테스트해 보세요!",
+                    text = actionNotice,
                     color = Color(0xFFC5D4EA),
                     fontSize = 10.5.sp,
                     lineHeight = 13.5.sp,
@@ -779,37 +787,6 @@ fun MafiaMapPlayArea(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun SkinMiniChip(
-    skin: PickleRoleSkin,
-    active: Boolean,
-    accentYellow: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (active) Color(0xFF5FA838) else Color(0xFF213049))
-            .border(
-                1.dp,
-                if (active) accentYellow else Color(0xFF3A4F73),
-                RoundedCornerShape(8.dp)
-            )
-            .clickable { onClick() }
-            .padding(vertical = 6.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = skin.label,
-            color = Color.White,
-            fontSize = 11.sp,
-            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-            maxLines = 1
-        )
     }
 }
 

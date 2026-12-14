@@ -55,6 +55,7 @@ export async function onRequestPost(context) {
 
     const nowStr = new Date().toISOString().slice(11, 19);
     let resultMsg = '';
+    let ejectedVictim = null;
     if (!topId || topId === 'SKIP' || tie) {
       resultMsg = tie
         ? '⚖️ 투표가 동률로 아무도 추방되지 않았습니다.'
@@ -63,25 +64,32 @@ export async function onRequestPost(context) {
       const victim = Object.values(room.players).find((p) => p.playerId === topId);
       if (victim) {
         victim.alive = false;
-        const roleTxt = victim.roleName || '시민';
+        ejectedVictim = victim;
+        const roleTxt = victim.roleName || 'AI 시민';
         resultMsg = `🚨 ${victim.ownerName}님이 추방되었습니다! (정체: ${roleTxt})`;
       } else {
         resultMsg = '⚖️ 대상을 찾지 못해 아무도 추방되지 않았습니다.';
       }
     }
 
-    // Check win conditions
-    const remaining = Object.values(room.players).filter((p) => p.alive !== false);
-    const aliveMafia = remaining.filter((p) => p.team === 'MAFIA').length;
-    const aliveCitizen = remaining.filter((p) => p.team !== 'MAFIA').length;
+    // Check 3-player Reverse Turing PvP win conditions
     let winner = null;
-    if (room.gameStarted) {
-      if (aliveMafia === 0) {
-        winner = 'CITIZEN';
-        resultMsg += '\n🎉 마피아가 모두 추방되어 [시민 진영 승리]!';
-      } else if (aliveMafia >= aliveCitizen && remaining.length >= 2) {
-        winner = 'MAFIA';
-        resultMsg += '\n🕶️ 마피아가 마을을 장악하여 [마피아 진영 승리]!';
+    if (ejectedVictim && ejectedVictim.team === 'DODO') {
+      winner = 'DODO';
+      resultMsg += `\n🐦 ${ejectedVictim.ownerName}님이 투표로 추방되어 [훼방꾼 도도새 단독 승리]!`;
+    } else if (room.gameStarted) {
+      const remaining = Object.values(room.players).filter((p) => p.alive !== false);
+      const aliveMafiaA = remaining.some((p) => p.team === 'MAFIA_A');
+      const aliveMafiaB = remaining.some((p) => p.team === 'MAFIA_B');
+      if (aliveMafiaA && !aliveMafiaB) {
+        winner = 'MAFIA_A';
+        resultMsg += '\n🗡️ 라이벌 마피아 B가 탈락하여 [라이벌 마피아 A 단독 승리]!';
+      } else if (!aliveMafiaA && aliveMafiaB) {
+        winner = 'MAFIA_B';
+        resultMsg += '\n🗡️ 라이벌 마피아 A가 탈락하여 [라이벌 마피아 B 단독 승리]!';
+      } else if (!aliveMafiaA && !aliveMafiaB) {
+        winner = 'AI_CITIZEN';
+        resultMsg += '\n🛡️ 인간 마피아가 모두 추방되어 [AI 시민 배심원단 승리]!';
       }
     }
 
