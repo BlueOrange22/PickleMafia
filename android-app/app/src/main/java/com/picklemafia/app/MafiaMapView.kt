@@ -17,6 +17,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -56,6 +57,23 @@ private enum class PickleRoleSkin(val label: String, val drawableRes: Int) {
     LAVENDER_H("🟣 ㅎ", R.drawable.pickle_lavender_h)
 }
 
+private data class PatrolNpc(
+    val id: String,
+    val displayName: String,
+    val skin: PickleRoleSkin,
+    val waypoints: List<Offset>,
+    val speed: Float
+)
+
+private data class NpcRuntimeState(
+    val npc: PatrolNpc,
+    val x: Float,
+    val y: Float,
+    val wpIndex: Int,
+    val facingRight: Boolean,
+    val walkPhase: Float
+)
+
 // 8 themed rooms mapped directly onto map_wide_manor.jpg (1344 x 756)
 private val WORLD_ROOMS = listOf(
     MapRoom("plaza", "🏛️ 중앙 광장", "광장", Rect(522f, 262f, 822f, 538f)),
@@ -70,35 +88,65 @@ private val WORLD_ROOMS = listOf(
 
 // Inner and outer looping corridors connecting all 8 rooms
 private val WORLD_CORRIDORS = listOf(
-    // Center spokes (N, S, W, E)
-    Rect(638f, 196f, 706f, 276f), // Plaza <-> Hospital
-    Rect(638f, 524f, 706f, 582f), // Plaza <-> Alley
-    Rect(318f, 344f, 536f, 404f), // Power <-> Plaza
-    Rect(810f, 344f, 1026f, 404f), // Plaza <-> Dining
-
-    // Top horizontal corridors
-    Rect(434f, 98f, 566f, 156f),  // Office <-> Hospital
-    Rect(778f, 98f, 910f, 156f),  // Hospital <-> Library
-
-    // North-West outer loop (Office <-> Power)
+    Rect(638f, 196f, 706f, 276f),
+    Rect(638f, 524f, 706f, 582f),
+    Rect(318f, 344f, 536f, 404f),
+    Rect(810f, 344f, 1026f, 404f),
+    Rect(434f, 98f, 566f, 156f),
+    Rect(778f, 98f, 910f, 156f),
     Rect(120f, 134f, 236f, 182f),
     Rect(120f, 168f, 168f, 310f),
-
-    // North-East outer loop (Library <-> Dining)
     Rect(1108f, 134f, 1224f, 182f),
     Rect(1176f, 168f, 1224f, 310f),
-
-    // South-West outer loop (Power <-> Alley)
     Rect(178f, 448f, 226f, 670f),
     Rect(178f, 622f, 568f, 670f),
-
-    // South-East corridors (Alley <-> Storage <-> Dining)
     Rect(776f, 596f, 910f, 654f),
     Rect(1176f, 448f, 1224f, 670f),
     Rect(1128f, 622f, 1224f, 670f)
 )
 
 private val WALKABLE_RECTS: List<Rect> = WORLD_ROOMS.map { it.bounds } + WORLD_CORRIDORS
+
+private val TEST_NPCS = listOf(
+    PatrolNpc(
+        id = "npc_red",
+        displayName = "빨강 ㄱ 피클",
+        skin = PickleRoleSkin.RED_G,
+        waypoints = listOf(
+            Offset(672f, 310f), // Plaza North
+            Offset(672f, 130f), // Hospital
+            Offset(350f, 130f), // Office
+            Offset(672f, 130f), // Hospital
+            Offset(672f, 340f)  // Plaza
+        ),
+        speed = 2.0f
+    ),
+    PatrolNpc(
+        id = "npc_blue",
+        displayName = "파랑 ㅂ 피클",
+        skin = PickleRoleSkin.BLUE_B,
+        waypoints = listOf(
+            Offset(1010f, 140f), // Library
+            Offset(1200f, 155f), // NE Corridor
+            Offset(1200f, 375f), // Dining
+            Offset(760f, 375f),  // Plaza East
+            Offset(1200f, 375f)
+        ),
+        speed = 1.85f
+    ),
+    PatrolNpc(
+        id = "npc_lavender",
+        displayName = "연파랑 ㅎ 피클",
+        skin = PickleRoleSkin.LAVENDER_H,
+        waypoints = listOf(
+            Offset(672f, 640f),  // Alley
+            Offset(1010f, 625f), // Storage
+            Offset(672f, 625f),  // Alley
+            Offset(672f, 495f)   // Plaza South
+        ),
+        speed = 1.75f
+    )
+)
 
 private fun isWalkable(x: Float, y: Float, radius: Float): Boolean {
     val points = listOf(
@@ -112,10 +160,33 @@ private fun isWalkable(x: Float, y: Float, radius: Float): Boolean {
     }
 }
 
-private fun currentRoomName(x: Float, y: Float): String {
+private fun currentRoomOf(x: Float, y: Float): MapRoom? {
     val pt = Offset(x, y)
-    WORLD_ROOMS.firstOrNull { it.bounds.contains(pt) }?.let { return it.label }
-    return "🚪 순환 복도"
+    return WORLD_ROOMS.firstOrNull { it.bounds.contains(pt) }
+}
+
+private fun currentRoomName(x: Float, y: Float): String =
+    currentRoomOf(x, y)?.label ?: "🚪 순환 복도"
+
+private fun relativeDirectionText(fromX: Float, fromY: Float, toX: Float, toY: Float): String {
+    val dx = toX - fromX
+    val dy = toY - fromY
+    val horiz = when {
+        dx > 45f -> "오른쪽"
+        dx < -45f -> "왼쪽"
+        else -> ""
+    }
+    val vert = when {
+        dy > 45f -> "아래쪽"
+        dy < -45f -> "위쪽"
+        else -> ""
+    }
+    return when {
+        horiz.isNotEmpty() && vert.isNotEmpty() -> "$horiz $vert"
+        horiz.isNotEmpty() -> horiz
+        vert.isNotEmpty() -> vert
+        else -> "바로 코앞"
+    }
 }
 
 @Composable
@@ -128,6 +199,9 @@ fun MafiaMapPlayArea(
     var facingRight by remember { mutableStateOf(true) }
     var walkPhase by remember { mutableFloatStateOf(0f) }
 
+    // Vision mode toggle: true = Blind Owner (default), false = Pickle's Eyes (comparison preview)
+    var blindOwnerMode by remember { mutableStateOf(true) }
+
     // Default character is the green base Pickle ('ㅍ')
     var selectedSkin by remember { mutableStateOf(PickleRoleSkin.GREEN_P) }
 
@@ -137,27 +211,43 @@ fun MafiaMapPlayArea(
     val blueBBmp = ImageBitmap.imageResource(id = R.drawable.pickle_blue_b)
     val lavenderHBmp = ImageBitmap.imageResource(id = R.drawable.pickle_lavender_h)
 
-    val currentPickleBmp = when (selectedSkin) {
+    fun bitmapFor(skin: PickleRoleSkin): ImageBitmap = when (skin) {
         PickleRoleSkin.GREEN_P -> greenPBmp
         PickleRoleSkin.RED_G -> redGBmp
         PickleRoleSkin.BLUE_B -> blueBBmp
         PickleRoleSkin.LAVENDER_H -> lavenderHBmp
     }
 
+    // Patrol NPCs state
+    var npcStates by remember {
+        mutableStateOf(
+            TEST_NPCS.map { npc ->
+                val start = npc.waypoints.first()
+                NpcRuntimeState(
+                    npc = npc,
+                    x = start.x,
+                    y = start.y,
+                    wpIndex = 1 % npc.waypoints.size,
+                    facingRight = true,
+                    walkPhase = 0f
+                )
+            }
+        )
+    }
+
     // Normalized 8-direction movement vector
     var moveVec by remember { mutableStateOf(Offset.Zero) }
     val isMoving = moveVec != Offset.Zero
 
-    // Demo: Pickle 5-second wall-peek anonymous silhouettes pulsing in other rooms
-    var peekTick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(5000L)
-            peekTick++
-        }
+    // Sound ripple animation phase when an NPC is nearby in Blind Owner mode
+    var ripplePhase by remember { mutableFloatStateOf(0f) }
+
+    // Pickle's live observation briefing text (updated every ~1.2s simulating Pickle's eyes)
+    var pickleBriefing by remember {
+        mutableStateOf("🥒 피클: \"주인님, 중앙 광장에 도착했어요. 주변을 살피고 있어요...\"")
     }
 
-    // Smooth 60fps 8-way movement loop
+    // Smooth 60fps player + NPC patrol movement loop
     LaunchedEffect(Unit) {
         val speed = 4.6f
         val radius = 14f
@@ -179,76 +269,141 @@ fun MafiaMapPlayArea(
                 }
                 walkPhase += 0.35f
             }
+
+            // Advance patrol NPCs
+            npcStates = npcStates.map { st ->
+                val target = st.npc.waypoints[st.wpIndex]
+                val dx = target.x - st.x
+                val dy = target.y - st.y
+                val dist = hypot(dx, dy)
+                if (dist <= st.npc.speed + 1f) {
+                    st.copy(
+                        x = target.x,
+                        y = target.y,
+                        wpIndex = (st.wpIndex + 1) % st.npc.waypoints.size,
+                        walkPhase = st.walkPhase + 0.25f
+                    )
+                } else {
+                    val nx = dx / dist
+                    val ny = dy / dist
+                    st.copy(
+                        x = st.x + nx * st.npc.speed,
+                        y = st.y + ny * st.npc.speed,
+                        facingRight = if (abs(nx) > 0.05f) nx > 0f else st.facingRight,
+                        walkPhase = st.walkPhase + 0.25f
+                    )
+                }
+            }
+
+            ripplePhase = (ripplePhase + 0.045f) % 1f
             delay(16L)
         }
     }
 
+    // Periodic Pickle observation briefing loop (simulates Pickle explaining surroundings to blind owner)
+    LaunchedEffect(Unit) {
+        while (true) {
+            val myRoom = currentRoomOf(playerX, playerY)
+            val myRoomLabel = myRoom?.shortName ?: "복도"
+            val nearbyVisible = npcStates.filter { st ->
+                val sameRoom = myRoom != null && currentRoomOf(st.x, st.y)?.id == myRoom.id
+                val dist = hypot(st.x - playerX, st.y - playerY)
+                sameRoom || dist < 210f
+            }
+
+            pickleBriefing = if (nearbyVisible.isNotEmpty()) {
+                val first = nearbyVisible.minBy { hypot(it.x - playerX, it.y - playerY) }
+                val dirText = relativeDirectionText(playerX, playerY, first.x, first.y)
+                val extra = if (nearbyVisible.size > 1) " 외 ${nearbyVisible.size - 1}명" else ""
+                "🥒 피클: \"주인님! $dirText 쪽에 ${first.npc.displayName}${extra}이(가) 보여요!\""
+            } else {
+                val otherRooms = npcStates
+                    .mapNotNull { currentRoomOf(it.x, it.y)?.shortName }
+                    .distinct()
+                    .take(2)
+                    .joinToString("·")
+                if (otherRooms.isNotEmpty()) {
+                    "🥒 피클: \"$myRoomLabel 주변엔 아무도 없어요. 벽 너머(${otherRooms}) 쪽에 기척이 느껴져요.\""
+                } else {
+                    "🥒 피클: \"$myRoomLabel 주변이 조용해요. 계속 살피고 있을게요.\""
+                }
+            }
+            delay(1200L)
+        }
+    }
+
     val roomLabel = remember(playerX, playerY) { currentRoomName(playerX, playerY) }
+    val nearbyNpcCount = npcStates.count { hypot(it.x - playerX, it.y - playerY) < 165f }
     val darkOutline = Color(0xFF232B3A)
     val accentYellow = Color(0xFFF3B73F)
 
     Column(
         modifier = modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {
-        // Compact Location & Wall-Peek status bar
+        // Compact Location + Vision Mode Toggle bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
                 .background(Color(0xFF213049))
                 .border(1.dp, Color(0xFF3A4F73), RoundedCornerShape(10.dp))
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .padding(horizontal = 10.dp, vertical = 5.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "위치: $roomLabel",
-                color = accentYellow,
-                fontSize = 13.sp,
+                text = if (blindOwnerMode && nearbyNpcCount > 0) {
+                    "$roomLabel  👣기척!"
+                } else {
+                    "위치: $roomLabel"
+                },
+                color = if (blindOwnerMode && nearbyNpcCount > 0) Color(0xFFFF7A70) else accentYellow,
+                fontSize = 12.5.sp,
                 fontWeight = FontWeight.Bold
             )
-            Text(
-                text = "👁️ 5초 투시 #${peekTick + 1}",
-                color = Color(0xFFAEC0D8),
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
 
-        // Compact Pickle character selector (Default: Green base pickle)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            PickleRoleSkin.entries.forEach { skin ->
-                val active = skin == selectedSkin
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (active) Color(0xFF5FA838) else Color(0xFF213049))
-                        .border(
-                            1.dp,
-                            if (active) accentYellow else Color(0xFF3A4F73),
-                            RoundedCornerShape(8.dp)
-                        )
-                        .clickable { selectedSkin = skin }
-                        .padding(vertical = 5.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = skin.label,
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                        maxLines = 1
+            // Vision toggle pill: Blind Owner vs Pickle Eyes
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (blindOwnerMode) Color(0xFF3D2E54) else Color(0xFF2F6638))
+                    .border(
+                        1.dp,
+                        if (blindOwnerMode) Color(0xFFB593F5) else Color(0xFF7BE063),
+                        RoundedCornerShape(8.dp)
                     )
-                }
+                    .clickable { blindOwnerMode = !blindOwnerMode }
+                    .padding(horizontal = 9.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = if (blindOwnerMode) "🙈 주인 시야(눈멂)" else "🥒 피클 시야(비교)",
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
 
-        // Wide Goose-Goose-Duck style 2D map viewport (fills remaining screen space cleanly!)
+        // Live Pickle Eyes Briefing Box (주인은 이 설명에 의존해 추리!)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color(0xFF19263B))
+                .border(1.2.dp, Color(0xFF5FA838), RoundedCornerShape(10.dp))
+                .padding(horizontal = 10.dp, vertical = 7.dp)
+        ) {
+            Text(
+                text = pickleBriefing,
+                color = Color(0xFFE7F5E1),
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.Medium
+            )
+        }
+
+        // Wide Goose-Goose-Duck style 2D map viewport (fills remaining space cleanly!)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -258,7 +413,6 @@ fun MafiaMapPlayArea(
                 .border(2.dp, darkOutline, RoundedCornerShape(16.dp))
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                // Zoom camera so 1 room + surrounding hallway fills the mobile screen cleanly
                 val scale = (size.width / 460f).coerceAtLeast(0.85f)
                 val mapDrawW = (WORLD_W * scale).roundToInt()
                 val mapDrawH = (WORLD_H * scale).roundToInt()
@@ -273,33 +427,68 @@ fun MafiaMapPlayArea(
                 fun worldToScreen(wx: Float, wy: Float) =
                     Offset(wx * scale + camOffsetX, wy * scale + camOffsetY)
 
-                // 1) Draw full wide Goose-Goose-Duck style 2D map artwork
+                // 1) Draw wide 2D map artwork
                 drawImage(
                     image = mapBmp,
                     dstOffset = IntOffset(camOffsetX.roundToInt(), camOffsetY.roundToInt()),
                     dstSize = IntSize(mapDrawW, mapDrawH)
                 )
 
-                // 2) Anonymous 5-second wall-peek silhouettes in non-current rooms
-                val demoSilhouettes = listOf(
-                    Offset(672f, 140f + (peekTick % 2) * 18f),  // Hospital
-                    Offset(1010f - (peekTick % 2) * 24f, 150f), // Library
-                    Offset(195f + (peekTick % 2) * 22f, 380f),  // Power Room
-                    Offset(665f + (peekTick % 2) * 26f, 645f)   // Dark Alley
-                )
-                demoSilhouettes.forEach { pos ->
-                    val sameRoom = WORLD_ROOMS.any { it.bounds.contains(pos) && it.bounds.contains(Offset(playerX, playerY)) }
-                    if (!sameRoom) {
-                        drawAnonymousSilhouette(worldToScreen(pos.x, pos.y), scale)
+                // 2) Draw NPCs ONLY in Pickle Eyes mode; in Blind Owner mode hide them completely!
+                if (!blindOwnerMode) {
+                    npcStates.forEach { st ->
+                        val sp = worldToScreen(st.x, st.y)
+                        val npcBob = abs(sin(st.walkPhase)) * 4.5f * scale
+                        val npcTilt = sin(st.walkPhase) * 4f
+                        drawPickleSprite(
+                            bitmap = bitmapFor(st.npc.skin),
+                            center = sp,
+                            bobOffset = npcBob,
+                            tiltDeg = npcTilt,
+                            scale = scale,
+                            facingRight = st.facingRight
+                        )
                     }
                 }
 
-                // 3) Draw Pickle character sprite with walk bounce & directional flip
+                // 3) In Blind Owner mode, apply dark sensory veil so only rough room/furniture layout is dimly felt
                 val playerScreen = worldToScreen(playerX, playerY)
+                if (blindOwnerMode) {
+                    val senseRadius = 155f * scale
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colorStops = arrayOf(
+                                0.0f to Color(0x9E0B101A),
+                                0.55f to Color(0xC8090D16),
+                                1.0f to Color(0xEA060910)
+                            ),
+                            center = playerScreen,
+                            radius = senseRadius * 1.45f
+                        )
+                    )
+
+                    // Subtle footsteps/presence ripples when an unseen NPC is nearby (no color/identity!)
+                    npcStates.forEach { st ->
+                        val dist = hypot(st.x - playerX, st.y - playerY)
+                        if (dist < 165f) {
+                            val sp = worldToScreen(st.x, st.y)
+                            val r1 = (12f + ripplePhase * 34f) * scale
+                            val alpha1 = (1f - ripplePhase) * 0.65f
+                            drawCircle(
+                                color = Color(0xFFFF8A80).copy(alpha = alpha1),
+                                radius = r1,
+                                center = sp,
+                                style = Stroke(width = 2.5f * scale)
+                            )
+                        }
+                    }
+                }
+
+                // 4) Draw player's own Pickle character sprite
                 val bobOffset = if (isMoving) abs(sin(walkPhase)) * 5.5f * scale else 0f
                 val tiltDeg = if (isMoving) sin(walkPhase) * 5f else 0f
                 drawPickleSprite(
-                    bitmap = currentPickleBmp,
+                    bitmap = bitmapFor(selectedSkin),
                     center = playerScreen,
                     bobOffset = bobOffset,
                     tiltDeg = tiltDeg,
@@ -321,7 +510,7 @@ fun MafiaMapPlayArea(
             )
         }
 
-        // Bottom control row lifted cleanly above the compact bottom bar (never clipped)
+        // Bottom control row: 8-way circular pad + compact skin switcher
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -336,46 +525,76 @@ fun MafiaMapPlayArea(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(start = 12.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF213049))
-                    .border(1.dp, Color(0xFF3A4F73), RoundedCornerShape(12.dp))
-                    .padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                    .padding(start = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                // Compact 2x2 Pickle character switcher
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    listOf(PickleRoleSkin.GREEN_P, PickleRoleSkin.RED_G).forEach { skin ->
+                        SkinMiniChip(
+                            skin = skin,
+                            active = skin == selectedSkin,
+                            accentYellow = accentYellow,
+                            onClick = { selectedSkin = skin },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    listOf(PickleRoleSkin.BLUE_B, PickleRoleSkin.LAVENDER_H).forEach { skin ->
+                        SkinMiniChip(
+                            skin = skin,
+                            active = skin == selectedSkin,
+                            accentYellow = accentYellow,
+                            onClick = { selectedSkin = skin },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
                 Text(
-                    text = "🗺️ 8개 방 넓은 맵",
-                    color = Color.White,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "• 동그라미 패드로 8방향 이동\n• 우측 상단 미니맵 탭 시 확대/축소",
+                    text = if (blindOwnerMode) {
+                        "🙈 앞이 안 보여요! 위 피클 설명과 👣파동만 보고 추리해 보세요."
+                    } else {
+                        "🥒 피클의 시야로 순찰 중인 다른 피클들이 보입니다!"
+                    },
                     color = Color(0xFFC5D4EA),
-                    fontSize = 11.sp,
-                    lineHeight = 15.sp
+                    fontSize = 10.5.sp,
+                    lineHeight = 14.sp
                 )
             }
         }
     }
 }
 
-private fun DrawScope.drawAnonymousSilhouette(center: Offset, scale: Float) {
-    val w = 22f * scale
-    val h = 32f * scale
-    drawRoundRect(
-        color = Color(0xAA8E9BB0),
-        topLeft = Offset(center.x - w / 2f, center.y - h / 2f),
-        size = Size(w, h),
-        cornerRadius = CornerRadius(w / 2f, w / 2f)
-    )
-    drawRoundRect(
-        color = Color(0xCC2A3342),
-        topLeft = Offset(center.x - w / 2f, center.y - h / 2f),
-        size = Size(w, h),
-        cornerRadius = CornerRadius(w / 2f, w / 2f),
-        style = Stroke(width = 2.2f * scale)
-    )
+@Composable
+private fun SkinMiniChip(
+    skin: PickleRoleSkin,
+    active: Boolean,
+    accentYellow: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (active) Color(0xFF5FA838) else Color(0xFF213049))
+            .border(
+                1.dp,
+                if (active) accentYellow else Color(0xFF3A4F73),
+                RoundedCornerShape(8.dp)
+            )
+            .clickable { onClick() }
+            .padding(vertical = 6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = skin.label,
+            color = Color.White,
+            fontSize = 11.sp,
+            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1
+        )
+    }
 }
 
 private fun DrawScope.drawPickleSprite(
@@ -435,7 +654,6 @@ private fun SchematicMiniMapOverlay(
             val strokeW = if (expanded) 2.2f else 1.4f
             val corner = if (expanded) 6f else 3.5f
 
-            // 1) Corridors as simple flat solid bars
             WORLD_CORRIDORS.forEach { r ->
                 drawRect(
                     color = Color(0xFF2D3E59),
@@ -444,7 +662,6 @@ private fun SchematicMiniMapOverlay(
                 )
             }
 
-            // 2) Rooms as clean flat solid shapes with crisp blueprint outline
             val playerPt = Offset(playerX, playerY)
             val textPaint = android.graphics.Paint().apply {
                 isAntiAlias = true
@@ -473,7 +690,6 @@ private fun SchematicMiniMapOverlay(
                     style = Stroke(width = if (isHere) strokeW * 1.4f else strokeW)
                 )
 
-                // Short room name centered inside each schematic box
                 textPaint.color = if (isHere) android.graphics.Color.parseColor("#FFF3B73F")
                 else android.graphics.Color.parseColor("#FFE4ECF7")
                 val cx = topLeft.x + sz.width / 2f
@@ -481,7 +697,6 @@ private fun SchematicMiniMapOverlay(
                 drawContext.canvas.nativeCanvas.drawText(room.shortName, cx, cy, textPaint)
             }
 
-            // 3) Player marker dot
             val px = playerX * sx
             val py = playerY * sy
             drawCircle(
@@ -498,9 +713,6 @@ private fun SchematicMiniMapOverlay(
     }
 }
 
-/**
- * Circular 8-way virtual joystick pad.
- */
 @Composable
 private fun Circular8WayPad(
     onDirectionVectorChanged: (Offset) -> Unit
