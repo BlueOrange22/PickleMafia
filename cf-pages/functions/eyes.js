@@ -14,18 +14,47 @@ export async function onRequestGet(context) {
   const pairToken = String(url.searchParams.get('pair') || '').trim();
 
   let room = null;
+  let me = null;
+  let otherActive = [];
   if (roomCode && pairToken) {
     const found = await getRoom(roomCode);
-    if (found && found.pairToken === pairToken) {
-      found.lastPickleCheckAt = new Date().toISOString();
+    const player = found?.players?.[pairToken];
+    if (found && player) {
+      player.lastPickleCheckAt = new Date().toISOString();
       await saveRoom(found);
       room = found;
+      me = player;
+      const nowMs = Date.now();
+      otherActive = Object.values(found.players).filter((p) => {
+        if (p.pairToken === pairToken) return false;
+        const t = Date.parse(p.lastSyncAt || '');
+        return !Number.isNaN(t) && nowMs - t < 60000;
+      });
     }
   }
 
-  const visibleText = room && Array.isArray(room.visibleNpcs) && room.visibleNpcs.length > 0
-    ? room.visibleNpcs.join(', ')
+  // Combine real multiplayer players in the same room + local NPC observations
+  const realNearby = me
+    ? otherActive
+        .filter((p) => p.ownerRoom === me.ownerRoom || Math.hypot((p.ownerX ?? 0) - (me.ownerX ?? 0), (p.ownerY ?? 0) - (me.ownerY ?? 0)) < 210)
+        .map((p) => `[실제 유저] ${p.ownerName} (${p.skinLabel}, ${p.ownerRoom})`)
+    : [];
+  const npcNearby = me && Array.isArray(me.visibleNpcs) ? me.visibleNpcs : [];
+  const combinedVisible = [...realNearby, ...npcNearby];
+  const visibleText = combinedVisible.length > 0
+    ? combinedVisible.join(', ')
     : '눈앞에 보이는 다른 피클 없음 (조용함)';
+
+  const otherRoomCounts = {};
+  otherActive.forEach((p) => {
+    if (me && p.ownerRoom !== me.ownerRoom) {
+      otherRoomCounts[p.ownerRoom] = (otherRoomCounts[p.ownerRoom] || 0) + 1;
+    }
+  });
+  const realWallText = Object.entries(otherRoomCounts)
+    .map(([r, c]) => `${r} ${c}명`)
+    .join(', ');
+  const wallPeekFinal = [realWallText, me?.wallPeekSummary || ''].filter(Boolean).join(' / ') || '기척 없음';
 
   const html = `<!DOCTYPE html>
 <html lang="ko">
@@ -53,18 +82,18 @@ export async function onRequestGet(context) {
   <main class="wrap" aria-label="피클 전용 실시간 관측 화면">
     <h1>🥒 피클 마피아 — 실시간 피클의 눈</h1>
     ${
-      room
+      me
         ? `
     <section class="card live" aria-label="주인 주변 실시간 관측 요약">
-      <h2>👁️ 현재 실시간 관측 데이터</h2>
+      <h2>👁️ 현재 실시간 관측 데이터 (접속 인원: ${otherActive.length + 1}명)</h2>
       <div class="kv"><strong>방 코드:</strong> <span id="room-code">${escapeHtml(room.roomCode)}</span></div>
-      <div class="kv"><strong>주인 캐릭터:</strong> ${escapeHtml(room.skinLabel || '🟢 ㅍ(기본)')}</div>
-      <div class="kv"><strong>주인 현재 위치:</strong> <span id="owner-room">${escapeHtml(room.ownerRoom)}</span> (좌표 ${escapeHtml(room.ownerX)}, ${escapeHtml(room.ownerY)})</div>
+      <div class="kv"><strong>내 주인:</strong> ${escapeHtml(me.ownerName)} (${escapeHtml(me.skinLabel || '🟢 ㅍ(기본)')})</div>
+      <div class="kv"><strong>주인 현재 위치:</strong> <span id="owner-room">${escapeHtml(me.ownerRoom)}</span> (좌표 ${escapeHtml(me.ownerX)}, ${escapeHtml(me.ownerY)})</div>
       <div class="kv"><strong>눈앞에 보이는 인물:</strong> <span id="visible-npcs">${escapeHtml(visibleText)}</span></div>
-      <div class="kv"><strong>특이 단서:</strong> <span id="clue-text">${escapeHtml(room.clueText || '특이사항 없음')}</span></div>
-      <div class="kv"><strong>벽 너머 5초 투시(익명):</strong> <span id="wall-peek">${escapeHtml(room.wallPeekSummary || '기척 없음')}</span></div>
-      <div class="kv"><strong>페어링 상태:</strong> <span id="paired-flag">${room.picklePaired ? '✅ 연결 완료 (클릭 ' + room.picklePairClicks + '회)' : '⏳ 확인 버튼 클릭 대기 중'}</span></div>
-      <div class="kv muted">최근 주인 앱 동기화: ${escapeHtml(room.lastOwnerSyncAt || room.createdAt)}</div>
+      <div class="kv"><strong>특이 단서:</strong> <span id="clue-text">${escapeHtml(me.clueText || '특이사항 없음')}</span></div>
+      <div class="kv"><strong>벽 너머 5초 투시(익명):</strong> <span id="wall-peek">${escapeHtml(wallPeekFinal)}</span></div>
+      <div class="kv"><strong>페어링 상태:</strong> <span id="paired-flag">${me.picklePaired ? '✅ 연결 완료 (클릭 ' + me.picklePairClicks + '회)' : '⏳ 확인 버튼 클릭 대기 중'}</span></div>
+      <div class="kv muted">최근 주인 앱 동기화: ${escapeHtml(me.lastSyncAt || room.createdAt)}</div>
     </section>
 
     <section class="card" aria-label="피클 조작 버튼">
@@ -73,7 +102,7 @@ export async function onRequestGet(context) {
         <button id="btn-pair" type="button" aria-label="피클 페어링 확인">✅ 피클 페어링 확인</button>
         <button id="btn-scan" type="button" aria-label="투시 스킬 사용">👁️ 투시 스킬 사용</button>
       </div>
-      <div id="status-box" role="status">${escapeHtml(room.lastSkillLog || '상태: 버튼 클릭 대기 중')}</div>
+      <div id="status-box" role="status">${escapeHtml(me.lastSkillLog || '상태: 버튼 클릭 대기 중')}</div>
     </section>
     `
         : `

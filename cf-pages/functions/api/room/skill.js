@@ -17,21 +17,22 @@ export async function onRequestPost(context) {
   const skillName = String(body.skillName || '투시 스캔').trim();
 
   const room = await getRoom(roomCode);
-  if (!room || room.pairToken !== pairToken) {
-    return jsonResponse({ ok: false, error: 'Room not found or invalid pairToken' }, 404);
+  const player = room?.players?.[pairToken];
+  if (!room || !player) {
+    return jsonResponse({ ok: false, error: 'Room or player not found' }, 404);
   }
 
   const now = new Date().toISOString();
-  room.lastPickleCheckAt = now;
-  room.lastSkillLog = `[${skillName}] 실행 완료 (${now.slice(11, 19)} UTC)`;
+  player.lastPickleCheckAt = now;
+  player.lastSkillLog = `[${skillName}] 실행 완료 (${now.slice(11, 19)} UTC)`;
   await saveRoom(room);
 
   return jsonResponse({
     ok: true,
-    lastSkillLog: room.lastSkillLog,
-    ownerRoom: room.ownerRoom,
-    visibleNpcs: room.visibleNpcs,
-    wallPeekSummary: room.wallPeekSummary,
-    clueText: room.clueText
+    lastSkillLog: player.lastSkillLog,
+    ownerRoom: player.ownerRoom,
+    visibleNpcs: player.visibleNpcs,
+    wallPeekSummary: player.wallPeekSummary,
+    clueText: player.clueText
   });
 }

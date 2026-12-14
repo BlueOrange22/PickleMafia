@@ -220,6 +220,9 @@ fun MafiaMapPlayArea(
         PickleRoleSkin.LAVENDER_H -> lavenderHBmp
     }
 
+    fun skinFromId(id: String): PickleRoleSkin =
+        PickleRoleSkin.entries.firstOrNull { it.name == id } ?: PickleRoleSkin.RED_G
+
     // Patrol NPCs state
     var npcStates by remember {
         mutableStateOf(
@@ -335,7 +338,7 @@ fun MafiaMapPlayArea(
     }
 
     // Sync owner's live position & room state to Cloudflare Pages pairing server every 2s when room is active
-    LaunchedEffect(liveSession?.roomCode) {
+    LaunchedEffect(liveSession?.roomCode, liveSession?.pairToken) {
         val initial = liveSession ?: return@LaunchedEffect
         var current = initial
         while (true) {
@@ -362,6 +365,8 @@ fun MafiaMapPlayArea(
                 ownerRoom = myRoomFull,
                 ownerX = playerX,
                 ownerY = playerY,
+                facingRight = facingRight,
+                skinId = selectedSkin.name,
                 skinLabel = selectedSkin.label,
                 visibleNpcs = nearbyVisible,
                 wallPeekSummary = otherRoomsSummary
@@ -371,8 +376,10 @@ fun MafiaMapPlayArea(
         }
     }
 
+    val remotePlayers = liveSession?.otherPlayers.orEmpty()
     val roomLabel = remember(playerX, playerY) { currentRoomName(playerX, playerY) }
-    val nearbyNpcCount = npcStates.count { hypot(it.x - playerX, it.y - playerY) < 165f }
+    val nearbyNpcCount = npcStates.count { hypot(it.x - playerX, it.y - playerY) < 165f } +
+        remotePlayers.count { hypot(it.ownerX - playerX, it.ownerY - playerY) < 165f }
     val darkOutline = Color(0xFF232B3A)
     val accentYellow = Color(0xFFF3B73F)
 
@@ -473,7 +480,7 @@ fun MafiaMapPlayArea(
                     dstSize = IntSize(mapDrawW, mapDrawH)
                 )
 
-                // 2) Draw NPCs ONLY in Pickle Eyes mode; in Blind Owner mode hide them completely!
+                // 2) Draw NPCs & real remote players ONLY in Pickle Eyes mode; in Blind Owner mode hide them completely!
                 if (!blindOwnerMode) {
                     npcStates.forEach { st ->
                         val sp = worldToScreen(st.x, st.y)
@@ -486,6 +493,30 @@ fun MafiaMapPlayArea(
                             tiltDeg = npcTilt,
                             scale = scale,
                             facingRight = st.facingRight
+                        )
+                    }
+                    val namePaint = android.graphics.Paint().apply {
+                        isAntiAlias = true
+                        textAlign = android.graphics.Paint.Align.CENTER
+                        textSize = 20f * scale
+                        isFakeBoldText = true
+                        color = android.graphics.Color.WHITE
+                    }
+                    remotePlayers.forEach { rp ->
+                        val sp = worldToScreen(rp.ownerX, rp.ownerY)
+                        drawPickleSprite(
+                            bitmap = bitmapFor(skinFromId(rp.skinId)),
+                            center = sp,
+                            bobOffset = 0f,
+                            tiltDeg = 0f,
+                            scale = scale,
+                            facingRight = rp.facingRight
+                        )
+                        drawContext.canvas.nativeCanvas.drawText(
+                            rp.ownerName,
+                            sp.x,
+                            sp.y - 34f * scale,
+                            namePaint
                         )
                     }
                 }
@@ -506,20 +537,24 @@ fun MafiaMapPlayArea(
                         )
                     )
 
-                    // Subtle footsteps/presence ripples when an unseen NPC is nearby (no color/identity!)
-                    npcStates.forEach { st ->
-                        val dist = hypot(st.x - playerX, st.y - playerY)
-                        if (dist < 165f) {
-                            val sp = worldToScreen(st.x, st.y)
-                            val r1 = (12f + ripplePhase * 34f) * scale
-                            val alpha1 = (1f - ripplePhase) * 0.65f
-                            drawCircle(
-                                color = Color(0xFFFF8A80).copy(alpha = alpha1),
-                                radius = r1,
-                                center = sp,
-                                style = Stroke(width = 2.5f * scale)
-                            )
-                        }
+                    // Subtle footsteps/presence ripples when an unseen NPC or remote player is nearby (no color/identity!)
+                    val nearbyPositions = npcStates
+                        .filter { hypot(it.x - playerX, it.y - playerY) < 165f }
+                        .map { Offset(it.x, it.y) } +
+                        remotePlayers
+                            .filter { hypot(it.ownerX - playerX, it.ownerY - playerY) < 165f }
+                            .map { Offset(it.ownerX, it.ownerY) }
+
+                    nearbyPositions.forEach { pos ->
+                        val sp = worldToScreen(pos.x, pos.y)
+                        val r1 = (12f + ripplePhase * 34f) * scale
+                        val alpha1 = (1f - ripplePhase) * 0.65f
+                        drawCircle(
+                            color = Color(0xFFFF8A80).copy(alpha = alpha1),
+                            radius = r1,
+                            center = sp,
+                            style = Stroke(width = 2.5f * scale)
+                        )
                     }
                 }
 

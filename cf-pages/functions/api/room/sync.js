@@ -18,40 +18,86 @@ export async function onRequestPost(context) {
     return jsonResponse({ ok: false, error: 'roomCode and pairToken are required' }, 400);
   }
 
+  const nowIso = new Date().toISOString();
+  const nowMs = Date.now();
   let room = await getRoom(roomCode);
   if (!room) {
-    // Auto-rehydrate room if edge cache evicted
     room = {
       roomCode,
       pairToken,
+      players: {},
+      createdAt: nowIso
+    };
+  }
+  if (!room.players || typeof room.players !== 'object') {
+    room.players = {};
+  }
+
+  let me = room.players[pairToken];
+  if (!me) {
+    me = {
+      playerId: 'p_' + pairToken.slice(0, 4),
+      pairToken,
       ownerName: body.ownerName || '주인',
+      skinId: body.skinId || 'GREEN_P',
+      skinLabel: body.skinLabel || '🟢 ㅍ(기본)',
+      ownerRoom: body.ownerRoom || '🏛️ 중앙 광장',
+      ownerX: typeof body.ownerX === 'number' ? Math.round(body.ownerX) : 672,
+      ownerY: typeof body.ownerY === 'number' ? Math.round(body.ownerY) : 462,
+      facingRight: body.facingRight !== false,
+      visibleNpcs: [],
+      wallPeekSummary: '기척 없음',
+      clueText: '특이사항 없음',
       picklePaired: false,
       picklePairClicks: 0,
       lastPickleCheckAt: null,
       lastSkillLog: null,
-      createdAt: new Date().toISOString()
+      lastSyncAt: nowIso
     };
-  } else if (room.pairToken !== pairToken) {
-    return jsonResponse({ ok: false, error: 'Invalid pairToken' }, 403);
+    room.players[pairToken] = me;
   }
 
-  if (typeof body.ownerRoom === 'string') room.ownerRoom = body.ownerRoom;
-  if (typeof body.ownerX === 'number') room.ownerX = Math.round(body.ownerX);
-  if (typeof body.ownerY === 'number') room.ownerY = Math.round(body.ownerY);
-  if (typeof body.skinLabel === 'string') room.skinLabel = body.skinLabel;
-  if (Array.isArray(body.visibleNpcs)) room.visibleNpcs = body.visibleNpcs;
-  if (typeof body.wallPeekSummary === 'string') room.wallPeekSummary = body.wallPeekSummary;
-  if (typeof body.clueText === 'string') room.clueText = body.clueText;
-  room.lastOwnerSyncAt = new Date().toISOString();
+  if (typeof body.ownerName === 'string' && body.ownerName.trim()) me.ownerName = body.ownerName.trim();
+  if (typeof body.ownerRoom === 'string') me.ownerRoom = body.ownerRoom;
+  if (typeof body.ownerX === 'number') me.ownerX = Math.round(body.ownerX);
+  if (typeof body.ownerY === 'number') me.ownerY = Math.round(body.ownerY);
+  if (typeof body.facingRight === 'boolean') me.facingRight = body.facingRight;
+  if (typeof body.skinId === 'string') me.skinId = body.skinId;
+  if (typeof body.skinLabel === 'string') me.skinLabel = body.skinLabel;
+  if (Array.isArray(body.visibleNpcs)) me.visibleNpcs = body.visibleNpcs;
+  if (typeof body.wallPeekSummary === 'string') me.wallPeekSummary = body.wallPeekSummary;
+  if (typeof body.clueText === 'string') me.clueText = body.clueText;
+  me.lastSyncAt = nowIso;
 
   await saveRoom(room);
+
+  // Return active other players in the same room (synced within last 45s)
+  const otherPlayers = Object.values(room.players)
+    .filter((p) => {
+      if (p.pairToken === pairToken) return false;
+      const t = Date.parse(p.lastSyncAt || '');
+      return !Number.isNaN(t) && nowMs - t < 45000;
+    })
+    .map((p) => ({
+      playerId: p.playerId,
+      ownerName: p.ownerName,
+      skinId: p.skinId || 'RED_G',
+      skinLabel: p.skinLabel || '🔴 ㄱ',
+      ownerRoom: p.ownerRoom || '🏛️ 중앙 광장',
+      ownerX: p.ownerX ?? 672,
+      ownerY: p.ownerY ?? 462,
+      facingRight: p.facingRight !== false,
+      picklePaired: !!p.picklePaired
+    }));
 
   return jsonResponse({
     ok: true,
     roomCode: room.roomCode,
-    picklePaired: !!room.picklePaired,
-    picklePairClicks: room.picklePairClicks || 0,
-    lastPickleCheckAt: room.lastPickleCheckAt,
-    lastSkillLog: room.lastSkillLog
+    playerCount: otherPlayers.length + 1,
+    picklePaired: !!me.picklePaired,
+    picklePairClicks: me.picklePairClicks || 0,
+    lastPickleCheckAt: me.lastPickleCheckAt,
+    lastSkillLog: me.lastSkillLog,
+    otherPlayers
   });
 }

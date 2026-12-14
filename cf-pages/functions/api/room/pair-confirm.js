@@ -15,19 +15,20 @@ export async function onRequestPost(context) {
   const roomCode = String(body.roomCode || '').trim().toUpperCase();
   const pairToken = String(body.pairToken || '').trim();
   const room = await getRoom(roomCode);
-  if (!room || room.pairToken !== pairToken) {
-    return jsonResponse({ ok: false, error: 'Room not found or invalid pairToken' }, 404);
+  const player = room?.players?.[pairToken];
+  if (!room || !player) {
+    return jsonResponse({ ok: false, error: 'Room or player not found' }, 404);
   }
 
-  room.picklePaired = true;
-  room.picklePairClicks = (room.picklePairClicks || 0) + 1;
-  room.lastPickleCheckAt = new Date().toISOString();
+  player.picklePaired = true;
+  player.picklePairClicks = (player.picklePairClicks || 0) + 1;
+  player.lastPickleCheckAt = new Date().toISOString();
   await saveRoom(room);
 
   return jsonResponse({
     ok: true,
     picklePaired: true,
-    picklePairClicks: room.picklePairClicks,
-    lastPickleCheckAt: room.lastPickleCheckAt
+    picklePairClicks: player.picklePairClicks,
+    lastPickleCheckAt: player.lastPickleCheckAt
   });
 }

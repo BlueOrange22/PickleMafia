@@ -141,7 +141,11 @@ private fun HomeTabScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var liveSession by remember { mutableStateOf<LiveRoomSession?>(null) }
-    var isCreatingRoom by remember { mutableStateOf(false) }
+    var showLobbyDialog by remember { mutableStateOf(false) }
+    var isBusy by remember { mutableStateOf(false) }
+    var nicknameInput by remember { mutableStateOf("이삭") }
+    var joinCodeInput by remember { mutableStateOf("") }
+    var lobbyError by remember { mutableStateOf<String?>(null) }
 
     Column(
         modifier = Modifier
@@ -164,43 +168,25 @@ private fun HomeTabScreen(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val session = liveSession
                 val pairBtnColor = when {
-                    liveSession?.picklePaired == true -> Color(0xFF2E8B57)
-                    liveSession != null -> Color(0xFF4E7CF6)
+                    session?.picklePaired == true -> Color(0xFF2E8B57)
+                    session != null -> Color(0xFF4E7CF6)
                     else -> Color(0xFF4E7CF6)
                 }
                 val pairBtnLabel = when {
-                    isCreatingRoom -> "⏳ 생성중..."
-                    liveSession?.picklePaired == true -> "🟢 연결됨(${liveSession!!.roomCode})"
-                    liveSession != null -> "📋 복사(${liveSession!!.roomCode})"
-                    else -> "🔗 피클 방 만들기"
+                    session?.picklePaired == true -> "🟢 ${session.roomCode} (${session.playerCount}명)"
+                    session != null -> "👥 ${session.roomCode} (${session.playerCount}명)"
+                    else -> "🔗 방 만들기·입장"
                 }
 
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .background(pairBtnColor)
-                        .clickable(enabled = !isCreatingRoom) {
-                            val existing = liveSession
-                            if (existing != null) {
-                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                cm.setPrimaryClip(ClipData.newPlainText("pickle_invite", existing.invitePrompt))
-                                Toast.makeText(context, "방(${existing.roomCode}) 피클 초대 명령어 복사됨!", Toast.LENGTH_SHORT).show()
-                            } else {
-                                isCreatingRoom = true
-                                scope.launch {
-                                    val res = PairingClient.createRoom("주인")
-                                    isCreatingRoom = false
-                                    res.onSuccess { created ->
-                                        liveSession = created
-                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                        cm.setPrimaryClip(ClipData.newPlainText("pickle_invite", created.invitePrompt))
-                                        Toast.makeText(context, "방 ${created.roomCode} 생성 & 피클 초대 복사 완료!", Toast.LENGTH_SHORT).show()
-                                    }.onFailure { err ->
-                                        Toast.makeText(context, "방 생성 실패: ${err.localizedMessage}", Toast.LENGTH_SHORT).show()
-                                    }
-                                }
-                            }
+                        .clickable {
+                            lobbyError = null
+                            showLobbyDialog = true
                         }
                         .padding(horizontal = 9.dp, vertical = 4.dp)
                 ) {
@@ -231,6 +217,162 @@ private fun HomeTabScreen(
             modifier = Modifier.weight(1f),
             liveSession = liveSession,
             onSessionUpdated = { liveSession = it }
+        )
+    }
+
+    if (showLobbyDialog) {
+        val current = liveSession
+        AlertDialog(
+            onDismissRequest = { if (!isBusy) showLobbyDialog = false },
+            containerColor = Color(0xFF1C2940),
+            titleContentColor = Color.White,
+            textContentColor = Color(0xFFDCE6F5),
+            title = {
+                Text(
+                    text = if (current == null) "🔗 멀티플레이 방 만들기 · 입장" else "🏠 방 ${current.roomCode} (${current.playerCount}명 접속)",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (current == null) {
+                        OutlinedTextField(
+                            value = nicknameInput,
+                            onValueChange = { nicknameInput = it.take(10) },
+                            label = { Text("내 닉네임", color = Color(0xFFAEC0D8), fontSize = 12.sp) },
+                            singleLine = true,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White,
+                                focusedBorderColor = Color(0xFFF3B73F),
+                                unfocusedBorderColor = Color(0xFF475E84)
+                            )
+                        )
+                        Button(
+                            onClick = {
+                                isBusy = true
+                                lobbyError = null
+                                scope.launch {
+                                    val res = PairingClient.createRoom(ownerName = nicknameInput)
+                                    isBusy = false
+                                    res.onSuccess { created ->
+                                        liveSession = created
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        cm.setPrimaryClip(ClipData.newPlainText("pickle_invite", created.invitePrompt))
+                                        Toast.makeText(context, "방 ${created.roomCode} 생성 & 피클 초대 복사됨!", Toast.LENGTH_SHORT).show()
+                                    }.onFailure { err ->
+                                        lobbyError = "방 생성 실패: ${err.localizedMessage}"
+                                    }
+                                }
+                            },
+                            enabled = !isBusy,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = pickleGreen)
+                        ) {
+                            Text(if (isBusy) "⏳ 처리 중..." else "➕ 새 방 만들기 (피클 초대 자동 복사)", fontWeight = FontWeight.Bold)
+                        }
+
+                        HorizontalDivider(color = Color(0xFF364968))
+
+                        OutlinedTextField(
+                            value = joinCodeInput,
+                            onValueChange = { joinCodeInput = it.uppercase().take(6) },
+                            label = { Text("친구 방 코드 (예: AB12)", color = Color(0xFFAEC0D8), fontSize = 12.sp) },
+                            singleLine = true,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White,
+                                focusedBorderColor = Color(0xFFF3B73F),
+                                unfocusedBorderColor = Color(0xFF475E84)
+                            )
+                        )
+                        Button(
+                            onClick = {
+                                if (joinCodeInput.isBlank()) {
+                                    lobbyError = "방 코드를 입력해 주세요."
+                                    return@Button
+                                }
+                                isBusy = true
+                                lobbyError = null
+                                scope.launch {
+                                    val res = PairingClient.joinRoom(
+                                        roomCode = joinCodeInput,
+                                        ownerName = nicknameInput
+                                    )
+                                    isBusy = false
+                                    res.onSuccess { joined ->
+                                        liveSession = joined
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        cm.setPrimaryClip(ClipData.newPlainText("pickle_invite", joined.invitePrompt))
+                                        Toast.makeText(context, "방 ${joined.roomCode} 입장 & 내 피클 초대 복사됨!", Toast.LENGTH_SHORT).show()
+                                    }.onFailure { err ->
+                                        lobbyError = "입장 실패: ${err.localizedMessage}"
+                                    }
+                                }
+                            },
+                            enabled = !isBusy,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4E7CF6))
+                        ) {
+                            Text("🚪 방 코드로 입장하기", fontWeight = FontWeight.Bold)
+                        }
+                    } else {
+                        Text(
+                            text = "방 코드: ${current.roomCode}\n내 닉네임: ${current.ownerName}\n내 피클 상태: ${if (current.picklePaired) "✅ 연결됨 (${current.picklePairClicks}회 확인)" else "⏳ 피클 접속 대기 중"}",
+                            fontSize = 13.5.sp,
+                            lineHeight = 20.sp
+                        )
+                        if (!current.lastSkillLog.isNullOrBlank()) {
+                            Text(
+                                text = "최근 피클 스킬: ${current.lastSkillLog}",
+                                color = Color(0xFFF3B73F),
+                                fontSize = 12.sp
+                            )
+                        }
+                        Button(
+                            onClick = {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cm.setPrimaryClip(ClipData.newPlainText("pickle_invite", current.invitePrompt))
+                                Toast.makeText(context, "내 피클 초대 명령어 복사 완료!", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = pickleGreen)
+                        ) {
+                            Text("📋 내 피클 초대 명령어 다시 복사", fontWeight = FontWeight.Bold)
+                        }
+                        Button(
+                            onClick = {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cm.setPrimaryClip(ClipData.newPlainText("room_code", current.roomCode))
+                                Toast.makeText(context, "방 코드 ${current.roomCode} 복사됨! 친구에게 알려주세요.", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4E7CF6))
+                        ) {
+                            Text("🔑 친구 초대용 방 코드(${current.roomCode}) 복사", fontWeight = FontWeight.Bold)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                liveSession = null
+                                showLobbyDialog = false
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("🚪 방 나가기", color = Color(0xFFFF8A80))
+                        }
+                    }
+
+                    if (!lobbyError.isNullOrBlank()) {
+                        Text(text = lobbyError!!, color = Color(0xFFFF8A80), fontSize = 12.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { if (!isBusy) showLobbyDialog = false }) {
+                    Text("닫기", color = Color(0xFFF3B73F))
+                }
+            }
         )
     }
 }
