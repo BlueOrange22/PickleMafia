@@ -191,7 +191,9 @@ private fun relativeDirectionText(fromX: Float, fromY: Float, toX: Float, toY: F
 
 @Composable
 fun MafiaMapPlayArea(
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    liveSession: LiveRoomSession? = null,
+    onSessionUpdated: (LiveRoomSession) -> Unit = {}
 ) {
     // Spawn in Central Plaza just below the meeting bell table
     var playerX by remember { mutableFloatStateOf(672f) }
@@ -329,6 +331,43 @@ fun MafiaMapPlayArea(
                 }
             }
             delay(1200L)
+        }
+    }
+
+    // Sync owner's live position & room state to Cloudflare Pages pairing server every 2s when room is active
+    LaunchedEffect(liveSession?.roomCode) {
+        val initial = liveSession ?: return@LaunchedEffect
+        var current = initial
+        while (true) {
+            val myRoom = currentRoomOf(playerX, playerY)
+            val myRoomFull = myRoom?.label ?: "🚪 순환 복도"
+            val nearbyVisible = npcStates.filter { st ->
+                val sameRoom = myRoom != null && currentRoomOf(st.x, st.y)?.id == myRoom.id
+                val dist = hypot(st.x - playerX, st.y - playerY)
+                sameRoom || dist < 210f
+            }.map { st ->
+                val dirText = relativeDirectionText(playerX, playerY, st.x, st.y)
+                "${st.npc.displayName} ($dirText)"
+            }
+            val otherRoomsSummary = npcStates
+                .mapNotNull { currentRoomOf(it.x, it.y)?.shortName }
+                .groupingBy { it }
+                .eachCount()
+                .entries
+                .joinToString(", ") { "${it.key} ${it.value}명" }
+                .ifEmpty { "기척 없음" }
+
+            current = PairingClient.syncState(
+                session = current,
+                ownerRoom = myRoomFull,
+                ownerX = playerX,
+                ownerY = playerY,
+                skinLabel = selectedSkin.label,
+                visibleNpcs = nearbyVisible,
+                wallPeekSummary = otherRoomsSummary
+            )
+            onSessionUpdated(current)
+            delay(2000L)
         }
     }
 

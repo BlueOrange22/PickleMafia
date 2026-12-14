@@ -139,7 +139,9 @@ private fun HomeTabScreen(
     pickleGreen: Color
 ) {
     val context = LocalContext.current
-    val testUrl = "https://blueorange22.github.io/PickleMafia/eyes-test.html"
+    val scope = rememberCoroutineScope()
+    var liveSession by remember { mutableStateOf<LiveRoomSession?>(null) }
+    var isCreatingRoom by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -162,20 +164,48 @@ private fun HomeTabScreen(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val pairBtnColor = when {
+                    liveSession?.picklePaired == true -> Color(0xFF2E8B57)
+                    liveSession != null -> Color(0xFF4E7CF6)
+                    else -> Color(0xFF4E7CF6)
+                }
+                val pairBtnLabel = when {
+                    isCreatingRoom -> "⏳ 생성중..."
+                    liveSession?.picklePaired == true -> "🟢 연결됨(${liveSession!!.roomCode})"
+                    liveSession != null -> "📋 복사(${liveSession!!.roomCode})"
+                    else -> "🔗 피클 방 만들기"
+                }
+
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xFF4E7CF6))
-                        .clickable {
-                            val prompt = "$testUrl 에 들어가서 [피클 페어링 확인] 버튼을 누르고, 화면에 적힌 현재 현장 관측 데이터를 나한테 설명해 줘!"
-                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            cm.setPrimaryClip(ClipData.newPlainText("pickle_invite", prompt))
-                            Toast.makeText(context, "피클 초대 명령어가 복사되었습니다!", Toast.LENGTH_SHORT).show()
+                        .background(pairBtnColor)
+                        .clickable(enabled = !isCreatingRoom) {
+                            val existing = liveSession
+                            if (existing != null) {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cm.setPrimaryClip(ClipData.newPlainText("pickle_invite", existing.invitePrompt))
+                                Toast.makeText(context, "방(${existing.roomCode}) 피클 초대 명령어 복사됨!", Toast.LENGTH_SHORT).show()
+                            } else {
+                                isCreatingRoom = true
+                                scope.launch {
+                                    val res = PairingClient.createRoom("주인")
+                                    isCreatingRoom = false
+                                    res.onSuccess { created ->
+                                        liveSession = created
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        cm.setPrimaryClip(ClipData.newPlainText("pickle_invite", created.invitePrompt))
+                                        Toast.makeText(context, "방 ${created.roomCode} 생성 & 피클 초대 복사 완료!", Toast.LENGTH_SHORT).show()
+                                    }.onFailure { err ->
+                                        Toast.makeText(context, "방 생성 실패: ${err.localizedMessage}", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
                         }
                         .padding(horizontal = 9.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = "📋 피클 링크 복사",
+                        text = pairBtnLabel,
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.sp
@@ -198,7 +228,9 @@ private fun HomeTabScreen(
         }
 
         MafiaMapPlayArea(
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.weight(1f),
+            liveSession = liveSession,
+            onSessionUpdated = { liveSession = it }
         )
     }
 }

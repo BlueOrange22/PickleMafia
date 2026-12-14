@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>피클 마피아 실시간 페어링 서버</title>
+  <style>
+    body { font-family: sans-serif; background: #162032; color: #f3f7fc; padding: 24px; line-height: 1.6; }
+    .card { max-width: 560px; margin: 0 auto; background: #213049; border: 2px solid #3a4f73; border-radius: 14px; padding: 20px; }
+    a { color: #f3b73f; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>🥒 피클 마피아 실시간 페어링 서버</h1>
+    <p>Cloudflare Pages Functions로 운영 중인 실시간 주인 ↔ 피클 페어링 서버입니다.</p>
+    <ul>
+      <li><code>POST /api/room/create</code> — 방 코드 및 페어링 토큰 발급</li>
+      <li><code>POST /api/room/sync</code> — 주인 Android 앱 실시간 좌표/방 동기화</li>
+      <li><code>GET /eyes?room=CODE&amp;pair=TOKEN</code> — 피클 전용 HTML 관측 페이지</li>
+    </ul>
+  </div>
+</body>
+</html>
