@@ -64,6 +64,18 @@
       background: #f3b73f;
       color: #162032;
     }
+    #btn-copy {
+      background: #4e7cf6;
+      color: #ffffff;
+      width: 100%;
+      margin-top: 8px;
+    }
+    #copy-status {
+      margin-top: 8px;
+      font-weight: 700;
+      color: #9ec0ff;
+      font-size: 13px;
+    }
     #pair-status {
       margin-top: 10px;
       font-weight: 700;
@@ -77,6 +89,12 @@
     <span class="badge">PICKLE EYES TEST v1</span>
     <h1>🥒 피클 전용 현장 관측 페이지</h1>
     <p class="small">이 페이지는 실제 피클(Pickle) AI 에이전트가 가상 브라우저로 접속해 주인의 '눈' 역할을 수행할 수 있는지 검증하기 위한 초경량 테스트 페이지입니다. (5초마다 현장 상황이 자동 갱신됩니다)</p>
+
+    <section class="card" aria-label="주인용 원클릭 복사">
+      <h2>📋 주인용 원클릭 복사 (피클 앱에 붙여넣기)</h2>
+      <button id="btn-copy" type="button" aria-label="피클 테스트 명령어 복사">📋 피클 명령어 + 링크 원클릭 복사</button>
+      <div id="copy-status" role="status">버튼을 누르면 피클 앱에 바로 붙여넣을 명령어가 복사됩니다.</div>
+    </section>
 
     <section class="card highlight" aria-live="polite" aria-label="현재 현장 관측 요약">
       <h2>👁️ 현재 현장 관측 데이터 (자동 갱신: 5초)</h2>
@@ -152,6 +170,23 @@
       document.getElementById('clue-text').textContent = s.clue;
       document.getElementById('wall-peek').textContent = s.wall;
     }
+
+    document.getElementById('btn-copy').addEventListener('click', async () => {
+      const targetUrl = window.location.href;
+      const promptText = targetUrl + ' 에 들어가서 [피클 페어링 확인] 버튼을 누르고, 화면에 적힌 현재 현장 관측 데이터를 나한테 설명해 줘!';
+      try {
+        await navigator.clipboard.writeText(promptText);
+        document.getElementById('copy-status').textContent = '✅ 복사 완료! 이제 피클 앱 채팅창에 그대로 붙여넣기 하세요.';
+      } catch (e) {
+        const ta = document.createElement('textarea');
+        ta.value = promptText;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        document.getElementById('copy-status').textContent = '✅ 복사 완료! 이제 피클 앱 채팅창에 그대로 붙여넣기 하세요.';
+      }
+    });
 
     document.getElementById('btn-pair').addEventListener('click', () => {
       pairClicks++;

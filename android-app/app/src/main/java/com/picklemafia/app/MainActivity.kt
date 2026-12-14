@@ -1,8 +1,12 @@
 package com.picklemafia.app
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -134,6 +138,9 @@ private fun HomeTabScreen(
     currentVersion: String,
     pickleGreen: Color
 ) {
+    val context = LocalContext.current
+    val testUrl = "https://blueorange22.github.io/PickleMafia/eyes-test.html"
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -151,18 +158,42 @@ private fun HomeTabScreen(
                 fontSize = 18.sp,
                 fontWeight = FontWeight.ExtraBold
             )
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(pickleGreen)
-                    .padding(horizontal = 8.dp, vertical = 3.dp)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "v$currentVersion",
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp
-                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF4E7CF6))
+                        .clickable {
+                            val prompt = "$testUrl 에 들어가서 [피클 페어링 확인] 버튼을 누르고, 화면에 적힌 현재 현장 관측 데이터를 나한테 설명해 줘!"
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText("pickle_invite", prompt))
+                            Toast.makeText(context, "피클 초대 명령어가 복사되었습니다!", Toast.LENGTH_SHORT).show()
+                        }
+                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = "📋 피클 링크 복사",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(pickleGreen)
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = "v$currentVersion",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp
+                    )
+                }
             }
         }
 
