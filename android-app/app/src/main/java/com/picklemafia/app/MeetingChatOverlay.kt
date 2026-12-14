@@ -22,7 +22,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private val CARD_TARGETS = listOf("나", "🔴 ㄱ", "🔵 ㅂ", "🟣 ㅎ", "🟢 ㅍ", "누군가")
-private val CARD_PLACES = listOf("주방", "서재", "식당", "광장", "창고", "정원", "복도", "화실")
+private val CARD_PLACES = listOf("광장", "병원", "사무소", "도서관", "발전실", "식당", "뒷골목", "창고")
 private val CARD_ACTIONS = listOf("있었음", "지나감", "수상함", "시신근처", "같이있음", "거짓말함")
 private val CARD_PUNCTS = listOf(".", "?", "...", "!", "ㅋㅋ")
 
@@ -44,17 +44,16 @@ private fun buildCardSentence(target: String, place: String, action: String, pun
     return "$body$punct"
 }
 
-private fun cleanRoomShortName(roomName: String): String {
-    val stripped = roomName.replace(Regex("[^가-힣A-Za-z0-9]"), "")
+private fun roomShortNameAt(x: Float, y: Float): String {
     return when {
-        stripped.contains("주방") -> "주방"
-        stripped.contains("서재") -> "서재"
-        stripped.contains("식당") -> "식당"
-        stripped.contains("광장") -> "광장"
-        stripped.contains("창고") -> "창고"
-        stripped.contains("정원") -> "정원"
-        stripped.contains("복도") -> "복도"
-        stripped.contains("화실") -> "화실"
+        x in 522f..822f && y in 262f..538f -> "광장"
+        x in 554f..790f && y in 54f..208f -> "병원"
+        x in 224f..446f && y in 58f..232f -> "사무소"
+        x in 898f..1120f && y in 58f..232f -> "도서관"
+        x in 58f..330f && y in 298f..460f -> "발전실"
+        x in 1012f..1286f && y in 298f..460f -> "식당"
+        x in 556f..788f && y in 568f..710f -> "뒷골목"
+        x in 898f..1140f && y in 524f..708f -> "창고"
         else -> "광장"
     }
 }
@@ -167,7 +166,7 @@ fun MeetingChatOverlay(
         val aliveAis = aiCitizens.filter { it.alive }
         val speakers = aliveAis.shuffled().take(3)
         speakers.forEachIndexed { idx, ai ->
-            val shortRoom = cleanRoomShortName(ai.currentRoom)
+            val shortRoom = roomShortNameAt(ai.x, ai.y)
             val otherSkins = listOf("🔴 ㄱ", "🔵 ㅂ", "🟣 ㅎ", "🟢 ㅍ").filter { it != ai.spec.skin.label }
             val aiPunct = listOf(".", "?", "...").random()
             val text = when {
