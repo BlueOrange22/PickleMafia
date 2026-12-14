@@ -5,7 +5,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -19,6 +21,44 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+private val CARD_TARGETS = listOf("나", "🔴 ㄱ", "🔵 ㅂ", "🟣 ㅎ", "🟢 ㅍ", "누군가")
+private val CARD_PLACES = listOf("주방", "서재", "식당", "광장", "창고", "정원", "복도", "화실")
+private val CARD_ACTIONS = listOf("있었음", "지나감", "수상함", "시신근처", "같이있음", "거짓말함")
+private val CARD_PUNCTS = listOf(".", "?", "...", "!", "ㅋㅋ")
+
+private fun buildCardSentence(target: String, place: String, action: String, punct: String): String {
+    val body = when {
+        target == "나" && action == "있었음" -> "나 아까 ${place}에 있었음"
+        target == "나" && action == "지나감" -> "나 방금 ${place} 지나감"
+        target == "나" && action == "시신근처" -> "나 ${place} 시신 근처 있었음"
+        target == "나" && action == "같이있음" -> "나 ${place}에서 다른 애랑 같이 있었음"
+        target == "나" && action == "수상함" -> "나 ${place}에서 좀 수상하게 굴었음"
+        target == "나" && action == "거짓말함" -> "나 방금 ${place} 얘기 거짓말함"
+        action == "거짓말함" -> "${target} ${place} 얘기 거짓말 같음"
+        action == "수상함" -> "${place}에서 ${target} 좀 수상함"
+        action == "시신근처" -> "${place} 시신 근처에서 ${target} 봄"
+        action == "지나감" -> "${place} 쪽으로 ${target} 지나감"
+        action == "같이있음" -> "${place}에서 ${target}이랑 같이 있었음"
+        else -> "${place}에 ${target} 있었음"
+    }
+    return "$body$punct"
+}
+
+private fun cleanRoomShortName(roomName: String): String {
+    val stripped = roomName.replace(Regex("[^가-힣A-Za-z0-9]"), "")
+    return when {
+        stripped.contains("주방") -> "주방"
+        stripped.contains("서재") -> "서재"
+        stripped.contains("식당") -> "식당"
+        stripped.contains("광장") -> "광장"
+        stripped.contains("창고") -> "창고"
+        stripped.contains("정원") -> "정원"
+        stripped.contains("복도") -> "복도"
+        stripped.contains("화실") -> "화실"
+        else -> "광장"
+    }
+}
+
 @Composable
 fun MeetingChatOverlay(
     liveSession: LiveRoomSession?,
@@ -31,11 +71,24 @@ fun MeetingChatOverlay(
     onCloseLocalMeeting: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
+
     var subTab by remember { mutableStateOf("CHAT") } // CHAT | VOTE
-    var inputText by remember { mutableStateOf("") }
     var isSending by remember { mutableStateOf(false) }
 
-    // Seed meeting chat with real 2D map witness logs from alive AI Citizens
+    // 4-slot Card Combiner state: 대상 + 장소 + 행동 + 문장부호
+    var selTarget by remember { mutableStateOf(CARD_TARGETS[0]) }
+    var selPlace by remember { mutableStateOf(CARD_PLACES[0]) }
+    var selAction by remember { mutableStateOf(CARD_ACTIONS[0]) }
+    var selPunct by remember { mutableStateOf(CARD_PUNCTS[0]) }
+    var inputText by remember { mutableStateOf(buildCardSentence(selTarget, selPlace, selAction, selPunct)) }
+
+    // 15-second Simultaneous Reveal Turn state (local & hybrid preview)
+    var roundNum by remember { mutableIntStateOf(1) }
+    var roundSecondsLeft by remember { mutableIntStateOf(15) }
+    var pendingMyStatement by remember { mutableStateOf<String?>(null) }
+
+    // Seed meeting chat with short natural AI witness logs
     val initialLocalMsgs = remember(meetingBanner, witnessLogs) {
         val list = mutableListOf<ChatMessageDto>()
         list.add(
@@ -43,7 +96,7 @@ fun MeetingChatOverlay(
                 id = "sys_open",
                 senderName = "시스템",
                 senderSkin = "",
-                text = meetingBanner ?: "🔔 광장 토론 시작! AI 시민 5명 앞에서 끝까지 AI인 척 연기하세요.",
+                text = meetingBanner ?: "🔔 광장 토론 시작! 15초마다 전원 발언이 동시 공개됩니다.",
                 time = "지금",
                 isSystem = true
             )
@@ -54,21 +107,21 @@ fun MeetingChatOverlay(
                     id = "ai_init_1",
                     senderName = "🤖 알파",
                     senderSkin = "🔴 ㄱ",
-                    text = "보고합니다. 현재까지 이상 징후는 미확인 상태입니다. 각 개체의 이동 경로를 진술해 주십시오.",
-                    time = "지금",
+                    text = "다들 아까 어디 있었음?",
+                    time = "R0",
                     isSystem = false
                 )
             )
         } else {
-            witnessLogs.takeLast(4).forEachIndexed { idx, log ->
+            witnessLogs.takeLast(3).forEachIndexed { idx, log ->
                 list.add(
                     ChatMessageDto(
                         id = "wit_$idx",
-                        senderName = "AI 목격 로그",
-                        senderSkin = "🤖",
+                        senderName = "목격 메모",
+                        senderSkin = "📌",
                         text = log,
                         time = "방금",
-                        isSystem = false
+                        isSystem = true
                     )
                 )
             }
@@ -87,11 +140,110 @@ fun MeetingChatOverlay(
             }
     }
 
+    // Simultaneous reveal function: reveals player's locked statement + alive AI Citizens' short card-style statements together
+    fun revealSimultaneousRound(myStmt: String?) {
+        val nowTs = System.currentTimeMillis()
+        val rTag = "R$roundNum"
+        val batch = mutableListOf<ChatMessageDto>()
+
+        val humanUsedEmotionalPunct = myStmt != null && (
+            myStmt.contains("!") || myStmt.contains("ㅋㅋ") ||
+                myStmt.contains("아니") || myStmt.contains("진짜")
+            )
+
+        if (!myStmt.isNullOrBlank()) {
+            batch.add(
+                ChatMessageDto(
+                    id = "me_${nowTs}",
+                    senderName = "나 (🟢 ㅍ)",
+                    senderSkin = "🟢 ㅍ",
+                    text = myStmt,
+                    time = rTag,
+                    isSystem = false
+                )
+            )
+        }
+
+        val aliveAis = aiCitizens.filter { it.alive }
+        val speakers = aliveAis.shuffled().take(3)
+        speakers.forEachIndexed { idx, ai ->
+            val shortRoom = cleanRoomShortName(ai.currentRoom)
+            val otherSkins = listOf("🔴 ㄱ", "🔵 ㅂ", "🟣 ㅎ", "🟢 ㅍ").filter { it != ai.spec.skin.label }
+            val aiPunct = listOf(".", "?", "...").random()
+            val text = when {
+                idx == 0 && humanUsedEmotionalPunct -> {
+                    val variants = listOf(
+                        "🟢 ㅍ 말투 좀 이상한데?",
+                        "🟢 ㅍ 방금 좀 수상함.",
+                        "🟢 ㅍ 왜 갑자기 흥분함?"
+                    )
+                    variants.random()
+                }
+                idx == 0 -> buildCardSentence("나", shortRoom, "있었음", aiPunct)
+                idx == 1 -> {
+                    val target = otherSkins.random()
+                    val act = listOf("지나감", "수상함", "있었음").random()
+                    buildCardSentence(target, shortRoom, act, aiPunct)
+                }
+                else -> {
+                    val target = otherSkins.random()
+                    val place = CARD_PLACES.random()
+                    val act = listOf("같이있음", "지나감", "거짓말함").random()
+                    buildCardSentence(target, place, act, aiPunct)
+                }
+            }
+            batch.add(
+                ChatMessageDto(
+                    id = "ai_${nowTs}_$idx",
+                    senderName = ai.spec.displayName,
+                    senderSkin = ai.spec.skin.label,
+                    text = text,
+                    time = rTag,
+                    isSystem = false
+                )
+            )
+        }
+
+        // Shuffle batch so timing/position never leaks who is human vs AI!
+        val shuffledBatch = batch.shuffled()
+        val headerMsg = ChatMessageDto(
+            id = "sys_r_${nowTs}",
+            senderName = "시스템",
+            senderSkin = "",
+            text = "📢 라운드 $roundNum 동시 공개! (${shuffledBatch.size}명 발언)",
+            time = rTag,
+            isSystem = true
+        )
+        localMessages = localMessages + headerMsg + shuffledBatch
+        pendingMyStatement = null
+        roundNum += 1
+        roundSecondsLeft = 15
+    }
+
+    // 15-second countdown timer for simultaneous reveal in local CHAT mode
+    LaunchedEffect(subTab, liveSession) {
+        while (subTab == "CHAT" && liveSession == null) {
+            delay(1000L)
+            if (roundSecondsLeft > 1) {
+                roundSecondsLeft -= 1
+            } else {
+                revealSimultaneousRound(pendingMyStatement)
+            }
+        }
+    }
+
     val messages = if (liveSession != null && liveSession.chatMessages.isNotEmpty()) {
         liveSession.chatMessages
     } else {
         localMessages
     }
+
+    LaunchedEffect(messages.size) {
+        if (messages.isNotEmpty()) {
+            listState.animateScrollToItem(messages.size - 1)
+        }
+    }
+
     val votes = liveSession?.votes ?: localVotes
     val voteResult = liveSession?.voteResult ?: localVoteResult
     val roster = if (liveSession != null && liveSession.rosterPlayers.isNotEmpty()) {
@@ -106,14 +258,22 @@ fun MeetingChatOverlay(
     val accentYellow = Color(0xFFF3B73F)
     val pickleGreen = Color(0xFF5FA838)
 
+    fun syncCardInput(t: String = selTarget, p: String = selPlace, a: String = selAction, pu: String = selPunct) {
+        selTarget = t
+        selPlace = p
+        selAction = a
+        selPunct = pu
+        inputText = buildCardSentence(t, p, a, pu)
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .clip(RoundedCornerShape(16.dp))
             .background(bgDark)
             .border(2.dp, accentYellow, RoundedCornerShape(16.dp))
-            .padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(9.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         // Header + Sub-tabs
         Row(
@@ -122,7 +282,7 @@ fun MeetingChatOverlay(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "🔔 광장 토론 (역 튜링 테스트)",
+                text = "🔔 광장 토론",
                 color = accentYellow,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.ExtraBold
@@ -175,42 +335,80 @@ fun MeetingChatOverlay(
                     .clip(RoundedCornerShape(10.dp))
                     .background(Color(0xFF2C1E26))
                     .border(1.5.dp, Color(0xFFFF7A70), RoundedCornerShape(10.dp))
-                    .padding(10.dp)
+                    .padding(8.dp)
             ) {
                 Text(
                     text = voteResult,
                     color = Color.White,
-                    fontSize = 12.5.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
-                    lineHeight = 18.sp
+                    lineHeight = 16.sp
                 )
             }
         }
 
         if (subTab == "CHAT") {
+            // Simultaneous reveal countdown bar
+            if (liveSession == null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF1D2C45))
+                        .padding(horizontal = 9.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (pendingMyStatement != null) {
+                            "✅ 발언 예약됨! ${roundSecondsLeft}초 뒤 동시 공개"
+                        } else {
+                            "⏱️ R$roundNum 동시 공개까지 ${roundSecondsLeft}초"
+                        },
+                        color = if (pendingMyStatement != null) Color(0xFF8BE28B) else accentYellow,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color(0xFF35507A))
+                            .clickable {
+                                val submitNow = pendingMyStatement ?: inputText.trim().ifBlank { null }
+                                revealSimultaneousRound(submitNow)
+                            }
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text("⚡ 지금 공개", color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            // Chat timeline
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
                     .clip(RoundedCornerShape(10.dp))
                     .background(Color(0xFF192438))
                     .padding(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 items(messages) { msg ->
                     if (msg.isSystem) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(7.dp))
                                 .background(Color(0xFF283752))
-                                .padding(horizontal = 8.dp, vertical = 5.dp)
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
                         ) {
                             Text(
                                 text = msg.text,
                                 color = accentYellow,
-                                fontSize = 11.5.sp,
-                                lineHeight = 15.sp
+                                fontSize = 11.sp,
+                                lineHeight = 14.sp
                             )
                         }
                     } else {
@@ -219,25 +417,76 @@ fun MeetingChatOverlay(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(Color(0xFF213049))
-                                .padding(horizontal = 9.dp, vertical = 6.dp)
+                                .padding(horizontal = 9.dp, vertical = 5.dp)
                         ) {
-                            Text(
-                                text = "${msg.senderSkin} ${msg.senderName}",
-                                color = Color(0xFF9EC0FF),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "${msg.senderSkin} ${msg.senderName}",
+                                    color = Color(0xFF9EC0FF),
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = msg.time,
+                                    color = Color(0xFF7D92B2),
+                                    fontSize = 10.sp
+                                )
+                            }
                             Text(
                                 text = msg.text,
                                 color = Color.White,
-                                fontSize = 13.sp,
-                                lineHeight = 17.sp
+                                fontSize = 12.5.sp,
+                                lineHeight = 16.sp
                             )
                         }
                     }
                 }
             }
 
+            // 4-Slot Card Combiner: 대상 + 장소 + 행동 + 문장부호
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFF1A273D))
+                    .border(1.dp, Color(0xFF33496B), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 7.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                CardChipRow(
+                    label = "대상",
+                    labelColor = Color(0xFF8BE28B),
+                    items = CARD_TARGETS,
+                    selected = selTarget,
+                    onSelect = { syncCardInput(t = it) }
+                )
+                CardChipRow(
+                    label = "장소",
+                    labelColor = Color(0xFF7BB7FF),
+                    items = CARD_PLACES,
+                    selected = selPlace,
+                    onSelect = { syncCardInput(p = it) }
+                )
+                CardChipRow(
+                    label = "행동",
+                    labelColor = Color(0xFFF3B73F),
+                    items = CARD_ACTIONS,
+                    selected = selAction,
+                    onSelect = { syncCardInput(a = it) }
+                )
+                CardChipRow(
+                    label = "부호",
+                    labelColor = Color(0xFFFF96B8),
+                    items = CARD_PUNCTS,
+                    selected = selPunct,
+                    onSelect = { syncCardInput(pu = it) }
+                )
+            }
+
+            // Assembled preview (also freely editable!) + Lock/Send button
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -245,15 +494,16 @@ fun MeetingChatOverlay(
             ) {
                 OutlinedTextField(
                     value = inputText,
-                    onValueChange = { inputText = it.take(150) },
+                    onValueChange = { inputText = it.take(80) },
                     placeholder = {
                         Text(
-                            text = if (playerRole.isMafia) "AI인 척 차분하게 변명하세요..." else "일부러 인간 티를 내서 어그로!",
+                            text = "카드 조합 또는 직접 입력...",
                             color = Color(0xFF8A9BB5),
-                            fontSize = 12.sp
+                            fontSize = 11.5.sp
                         )
                     },
                     singleLine = true,
+                    textStyle = LocalTextStyle.current.copy(fontSize = 12.5.sp),
                     modifier = Modifier.weight(1f),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = Color.White,
@@ -266,53 +516,30 @@ fun MeetingChatOverlay(
                     onClick = {
                         val trimmed = inputText.trim()
                         if (trimmed.isEmpty() || isSending) return@Button
-                        inputText = ""
                         if (liveSession != null) {
                             isSending = true
+                            inputText = ""
                             scope.launch {
                                 val updated = PairingClient.sendChat(liveSession, trimmed)
                                 onSessionUpdated(updated)
                                 isSending = false
                             }
                         } else {
-                            localMessages = localMessages + ChatMessageDto(
-                                id = "l_${System.currentTimeMillis()}",
-                                senderName = "나 (🟢 ㅍ)",
-                                senderSkin = "🟢 ㅍ",
-                                text = trimmed,
-                                time = "방금",
-                                isSystem = false
-                            )
-                            // Local Step-1 Reverse Turing AI reaction preview (Step 2 replaces with live Gemini Flash!)
-                            val looksHuman = trimmed.contains("ㅋ") || trimmed.contains("!") ||
-                                trimmed.contains("아니") || trimmed.contains("진짜") || trimmed.contains(";")
-                            val responder = aiCitizens.firstOrNull { it.alive }
-                            if (responder != null) {
-                                scope.launch {
-                                    delay(700L)
-                                    val reply = if (looksHuman) {
-                                        "경고: 방금 발언에서 인간 특유의 감정적 어투가 감지되었습니다. 인간 마피아 또는 도도새로 의심됩니다."
-                                    } else {
-                                        "진술 접수 완료. 어투는 표준 AI 규격과 유사하나 방금 이동 동선과 교차 대조 중입니다."
-                                    }
-                                    localMessages = localMessages + ChatMessageDto(
-                                        id = "ai_r_${System.currentTimeMillis()}",
-                                        senderName = responder.spec.displayName,
-                                        senderSkin = responder.spec.skin.label,
-                                        text = reply,
-                                        time = "방금",
-                                        isSystem = false
-                                    )
-                                }
-                            }
+                            pendingMyStatement = trimmed
                         }
                     },
                     enabled = !isSending,
-                    colors = ButtonDefaults.buttonColors(containerColor = pickleGreen),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (pendingMyStatement != null && liveSession == null) Color(0xFF3E7B42) else pickleGreen
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp),
                     shape = RoundedCornerShape(10.dp)
                 ) {
-                    Text("전송", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text(
+                        text = if (liveSession != null) "전송" else if (pendingMyStatement != null) "예약됨" else "예약",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp
+                    )
                 }
             }
         } else {
@@ -418,6 +645,51 @@ fun MeetingChatOverlay(
                     shape = RoundedCornerShape(10.dp)
                 ) {
                     Text("⚖️ 투표 마감 & 결과", fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CardChipRow(
+    label: String,
+    labelColor: Color,
+    items: List<String>,
+    selected: String,
+    onSelect: (String) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Text(
+            text = label,
+            color = labelColor,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.ExtraBold,
+            modifier = Modifier.width(24.dp)
+        )
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            items(items) { item ->
+                val isSel = item == selected
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (isSel) labelColor else Color(0xFF263854))
+                        .clickable { onSelect(item) }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = item,
+                        color = if (isSel) Color(0xFF111A29) else Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = if (isSel) FontWeight.ExtraBold else FontWeight.Medium
+                    )
                 }
             }
         }
