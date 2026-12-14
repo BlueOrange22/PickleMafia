@@ -233,6 +233,10 @@ fun MafiaMapPlayArea(
     }
     val scope = rememberCoroutineScope()
     var skillNotice by remember { mutableStateOf<String?>(null) }
+    var localMeetingOpen by remember { mutableStateOf(false) }
+    val showMeetingOverlay = localMeetingOpen ||
+        liveSession?.phase == "MEETING" ||
+        liveSession?.phase == "RESULT"
 
     val mapBmp = ImageBitmap.imageResource(id = R.drawable.map_wide_manor)
     val greenPBmp = ImageBitmap.imageResource(id = R.drawable.pickle_green_p)
@@ -437,25 +441,56 @@ fun MafiaMapPlayArea(
                 fontWeight = FontWeight.Bold
             )
 
-            // Vision toggle pill: Blind Owner vs Pickle Eyes
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(if (blindOwnerMode) Color(0xFF3D2E54) else Color(0xFF2F6638))
-                    .border(
-                        1.dp,
-                        if (blindOwnerMode) Color(0xFFB593F5) else Color(0xFF7BE063),
-                        RoundedCornerShape(8.dp)
-                    )
-                    .clickable { blindOwnerMode = !blindOwnerMode }
-                    .padding(horizontal = 9.dp, vertical = 4.dp)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = if (blindOwnerMode) "🙈 주인 시야(눈멂)" else "🥒 피클 시야(비교)",
-                    color = Color.White,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
-                )
+                // Emergency Meeting / Discussion button
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFFD94436))
+                        .clickable {
+                            val sess = liveSession
+                            if (sess != null) {
+                                scope.launch {
+                                    val updated = PairingClient.setMeetingPhase(sess, "START")
+                                    onSessionUpdated(updated)
+                                }
+                            } else {
+                                localMeetingOpen = true
+                            }
+                        }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = "🔔 회의",
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                // Vision toggle pill: Blind Owner vs Pickle Eyes
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (blindOwnerMode) Color(0xFF3D2E54) else Color(0xFF2F6638))
+                        .border(
+                            1.dp,
+                            if (blindOwnerMode) Color(0xFFB593F5) else Color(0xFF7BE063),
+                            RoundedCornerShape(8.dp)
+                        )
+                        .clickable { blindOwnerMode = !blindOwnerMode }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = if (blindOwnerMode) "🙈 주인" else "🥒 피클",
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         }
 
@@ -475,6 +510,23 @@ fun MafiaMapPlayArea(
                 lineHeight = 16.sp,
                 fontWeight = FontWeight.Medium
             )
+        }
+
+        // If Emergency Meeting / Voting phase is active, show full-height MeetingChatOverlay
+        if (showMeetingOverlay) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(bottom = 6.dp)
+            ) {
+                MeetingChatOverlay(
+                    liveSession = liveSession,
+                    onSessionUpdated = onSessionUpdated,
+                    onCloseLocalMeeting = { localMeetingOpen = false }
+                )
+            }
+            return@Column
         }
 
         // Wide Goose-Goose-Duck style 2D map viewport (fills remaining space cleanly!)

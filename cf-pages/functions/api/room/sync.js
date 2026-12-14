@@ -72,12 +72,13 @@ export async function onRequestPost(context) {
   await saveRoom(room);
 
   // Return active other players in the same room (synced within last 10m)
-  const otherPlayers = Object.values(room.players)
-    .filter((p) => {
-      if (p.pairToken === pairToken) return false;
-      const t = Date.parse(p.lastSyncAt || '');
-      return !Number.isNaN(t) && nowMs - t < 600000;
-    })
+  const activeAll = Object.values(room.players).filter((p) => {
+    const t = Date.parse(p.lastSyncAt || '');
+    return !Number.isNaN(t) && nowMs - t < 600000;
+  });
+
+  const otherPlayers = activeAll
+    .filter((p) => p.pairToken !== pairToken)
     .map((p) => ({
       playerId: p.playerId,
       ownerName: p.ownerName,
@@ -87,23 +88,39 @@ export async function onRequestPost(context) {
       ownerX: p.ownerX ?? 672,
       ownerY: p.ownerY ?? 462,
       facingRight: p.facingRight !== false,
+      alive: p.alive !== false,
       picklePaired: !!p.picklePaired
     }));
+
+  const rosterPlayers = activeAll.map((p) => ({
+    playerId: p.playerId,
+    ownerName: p.ownerName,
+    skinLabel: p.skinLabel || '🟢 ㅍ',
+    alive: p.alive !== false,
+    isMe: p.pairToken === pairToken
+  }));
 
   return jsonResponse({
     ok: true,
     roomCode: room.roomCode,
+    phase: room.phase || 'PLAYING',
     gameStarted: !!room.gameStarted,
     playerCount: otherPlayers.length + 1,
     roleId: me.roleId || 'SCOUT',
     roleName: me.roleName || '⚡ 정찰병',
     team: me.team || 'CITIZEN',
     refreshSec: me.refreshSec || 2,
+    alive: me.alive !== false,
     disguisedSkinLabel: me.disguisedUntil && me.disguisedUntil > nowMs ? me.disguisedSkinLabel : null,
     picklePaired: !!me.picklePaired,
     picklePairClicks: me.picklePairClicks || 0,
     lastPickleCheckAt: me.lastPickleCheckAt,
     lastSkillLog: me.lastSkillLog,
+    chatMessages: Array.isArray(room.chatMessages) ? room.chatMessages.slice(-30) : [],
+    votes: room.votes || {},
+    voteResult: room.voteResult || null,
+    winner: room.winner || null,
+    rosterPlayers,
     otherPlayers
   });
 }
