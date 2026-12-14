@@ -29,7 +29,7 @@ export async function onRequestGet(context) {
       otherActive = Object.values(found.players).filter((p) => {
         if (p.pairToken === pairToken) return false;
         const t = Date.parse(p.lastSyncAt || '');
-        return !Number.isNaN(t) && nowMs - t < 60000;
+        return !Number.isNaN(t) && nowMs - t < 600000;
       });
     }
   }

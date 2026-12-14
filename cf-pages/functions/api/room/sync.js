@@ -71,12 +71,12 @@ export async function onRequestPost(context) {
 
   await saveRoom(room);
 
-  // Return active other players in the same room (synced within last 45s)
+  // Return active other players in the same room (synced within last 10m)
   const otherPlayers = Object.values(room.players)
     .filter((p) => {
       if (p.pairToken === pairToken) return false;
       const t = Date.parse(p.lastSyncAt || '');
-      return !Number.isNaN(t) && nowMs - t < 45000;
+      return !Number.isNaN(t) && nowMs - t < 600000;
     })
     .map((p) => ({
       playerId: p.playerId,
