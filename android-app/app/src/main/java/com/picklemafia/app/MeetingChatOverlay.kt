@@ -76,7 +76,7 @@ fun MeetingChatOverlay(
         list
     }
 
-    var localMessages by remember { mutableStateOf(initialLocalMsgs) }
+    var localMessages by remember { mutableStateOf<List<ChatMessageDto>>(initialLocalMsgs) }
     var localVotes by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var localVoteResult by remember { mutableStateOf<String?>(null) }
 

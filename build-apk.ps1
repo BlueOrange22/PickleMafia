@@ -40,8 +40,11 @@ try {
     Pop-Location
 }
 
+$gradleKts = [System.IO.File]::ReadAllText((Join-Path $sourceDir 'app\build.gradle.kts'), [System.Text.UTF8Encoding]::new($false))
+$verMatch = [regex]::Match($gradleKts, 'versionName\s*=\s*"([^"]+)"')
+$verName = if ($verMatch.Success) { $verMatch.Groups[1].Value } else { 'dev' }
 $apkSrc = Join-Path $buildDir 'app\build\outputs\apk\release\app-release.apk'
-$apkDst = Join-Path $distDir 'PickleMafia-v0.1.6.apk'
+$apkDst = Join-Path $distDir "PickleMafia-v$verName.apk"
 Copy-Item -LiteralPath $apkSrc -Destination $apkDst -Force
 
 $apkInfo = Get-Item -LiteralPath $apkDst
