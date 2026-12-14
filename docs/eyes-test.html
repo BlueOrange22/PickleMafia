@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>피클 마피아 — 피클 전용 관측 테스트 (Pickle Eyes)</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #162032;
+      color: #f3f7fc;
+      margin: 0;
+      padding: 20px;
+      line-height: 1.6;
+    }
+    .container {
+      max-width: 640px;
+      margin: 0 auto;
+    }
+    .badge {
+      display: inline-block;
+      background: #5fa838;
+      color: #fff;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 8px;
+      font-size: 13px;
+    }
+    .card {
+      background: #213049;
+      border: 2px solid #3a4f73;
+      border-radius: 14px;
+      padding: 16px;
+      margin-top: 14px;
+    }
+    .highlight {
+      background: #17271f;
+      border-color: #5fa838;
+    }
+    h1 { font-size: 22px; margin: 8px 0 4px; }
+    h2 { font-size: 16px; margin: 0 0 8px; color: #f3b73f; }
+    .kv { margin: 6px 0; font-size: 15px; }
+    .btn-row {
+      display: flex;
+      gap: 10px;
+      margin-top: 14px;
+      flex-wrap: wrap;
+    }
+    button {
+      flex: 1;
+      min-width: 180px;
+      padding: 14px 16px;
+      font-size: 15px;
+      font-weight: 700;
+      border: none;
+      border-radius: 10px;
+      cursor: pointer;
+    }
+    #btn-pair {
+      background: #5fa838;
+      color: #ffffff;
+    }
+    #btn-refresh {
+      background: #f3b73f;
+      color: #162032;
+    }
+    #pair-status {
+      margin-top: 10px;
+      font-weight: 700;
+      color: #8df06e;
+    }
+    .small { font-size: 12px; color: #aec0d8; }
+  </style>
+</head>
+<body>
+  <main class="container" aria-label="피클 마피아 전용 관측 화면">
+    <span class="badge">PICKLE EYES TEST v1</span>
+    <h1>🥒 피클 전용 현장 관측 페이지</h1>
+    <p class="small">이 페이지는 실제 피클(Pickle) AI 에이전트가 가상 브라우저로 접속해 주인의 '눈' 역할을 수행할 수 있는지 검증하기 위한 초경량 테스트 페이지입니다. (5초마다 현장 상황이 자동 갱신됩니다)</p>
+
+    <section class="card highlight" aria-live="polite" aria-label="현재 현장 관측 요약">
+      <h2>👁️ 현재 현장 관측 데이터 (자동 갱신: 5초)</h2>
+      <div class="kv"><strong>방 코드:</strong> <span id="room-code">TEST-01</span></div>
+      <div class="kv"><strong>관측 회차:</strong> <span id="tick-num">#1</span> (<span id="clock-time">--:--:--</span>)</div>
+      <div class="kv"><strong>주인 현재 위치:</strong> <span id="owner-room">🏛️ 중앙 광장</span></div>
+      <div class="kv"><strong>눈앞에 보이는 인물:</strong> <span id="visible-npcs">🔴 빨강 ㄱ 피클 (오른쪽 위, 병원 방향으로 이동 중)</span></div>
+      <div class="kv"><strong>특이 단서:</strong> <span id="clue-text">없음 (평온함)</span></div>
+      <div class="kv"><strong>벽 너머 5초 투시(익명):</strong> <span id="wall-peek">🏥 병원 1명, 🌙 뒷골목 2명</span></div>
+    </section>
+
+    <section class="card" aria-label="피클 상호작용 테스트">
+      <h2>🔗 페어링 및 버튼 클릭 테스트</h2>
+      <p class="small">피클이 아래 [피클 페어링 확인] 버튼을 직접 누를 수 있는지 테스트합니다.</p>
+      <div class="btn-row">
+        <button id="btn-pair" type="button" aria-label="피클 페어링 확인">✅ 피클 페어링 확인</button>
+        <button id="btn-refresh" type="button" aria-label="관측 데이터 새로고침">🔄 다음 관측 즉시 갱신</button>
+      </div>
+      <div id="pair-status" role="status">상태: 피클의 페어링 확인 클릭 대기 중...</div>
+    </section>
+  </main>
+
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const roomParam = params.get('room');
+    const pairParam = params.get('pair');
+    if (roomParam) {
+      document.getElementById('room-code').textContent = roomParam + (pairParam ? ' (페어코드: ' + pairParam + ')' : '');
+    }
+
+    const SCENARIOS = [
+      {
+        room: '🏛️ 중앙 광장',
+        npcs: '🔴 빨강 ㄱ 피클 (오른쪽 위, 병원 방향으로 이동 중)',
+        clue: '없음 (평온함)',
+        wall: '🏥 병원 1명, 🌙 뒷골목 2명'
+      },
+      {
+        room: '🏛️ 중앙 광장',
+        npcs: '🔵 파랑 ㅂ 피클 (오른쪽 식당 복도에서 빠르게 접근 중!)',
+        clue: '바닥에 초록색 발자국 흔적이 남아 있음',
+        wall: '🏥 병원 2명, 📚 도서관 1명'
+      },
+      {
+        room: '🌙 어두운 뒷골목',
+        npcs: '🟣 연파랑 ㅎ 피클 (구석에 가만히 서 있음)',
+        clue: '⚠️ 구석에 쓰러진 피클 흔적 발견! (신고 필요)',
+        wall: '🏛️ 중앙 광장 1명, 📦 창고·감옥 1명'
+      },
+      {
+        room: '🏥 병원',
+        npcs: '아무도 보이지 않음 (조용함)',
+        clue: '🌫️ 잠시 전 연막탄 냄새가 남아 있음',
+        wall: '🔍 탐정 사무소 1명, 🏛️ 중앙 광장 2명'
+      }
+    ];
+
+    let tick = 0;
+    let pairClicks = 0;
+
+    function renderScenario() {
+      const s = SCENARIOS[tick % SCENARIOS.length];
+      tick++;
+      const now = new Date();
+      const hh = String(now.getHours()).padStart(2, '0');
+      const mm = String(now.getMinutes()).padStart(2, '0');
+      const ss = String(now.getSeconds()).padStart(2, '0');
+
+      document.getElementById('tick-num').textContent = '#' + tick;
+      document.getElementById('clock-time').textContent = hh + ':' + mm + ':' + ss;
+      document.getElementById('owner-room').textContent = s.room;
+      document.getElementById('visible-npcs').textContent = s.npcs;
+      document.getElementById('clue-text').textContent = s.clue;
+      document.getElementById('wall-peek').textContent = s.wall;
+    }
+
+    document.getElementById('btn-pair').addEventListener('click', () => {
+      pairClicks++;
+      const now = new Date().toLocaleTimeString('ko-KR');
+      document.getElementById('pair-status').textContent =
+        '🎉 피클 페어링 확인됨! (클릭 ' + pairClicks + '회 · 시각: ' + now + ')';
+    });
+
+    document.getElementById('btn-refresh').addEventListener('click', () => {
+      renderScenario();
+    });
+
+    renderScenario();
+    setInterval(renderScenario, 5000);
+  </script>
+</body>
+</html>
