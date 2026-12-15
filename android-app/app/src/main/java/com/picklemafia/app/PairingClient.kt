@@ -40,6 +40,26 @@ data class RosterPlayerDto(
     val isMe: Boolean
 )
 
+data class AiJuryReplyDto(
+    val aiId: String,
+    val name: String,
+    val skin: String,
+    val text: String
+)
+
+data class AiJuryVoteDto(
+    val aiId: String,
+    val aiName: String,
+    val targetId: String,
+    val reason: String
+)
+
+data class AiJuryResponseDto(
+    val engine: String = "offline",
+    val replies: List<AiJuryReplyDto> = emptyList(),
+    val votes: List<AiJuryVoteDto> = emptyList()
+)
+
 data class LiveRoomSession(
     val roomCode: String,
     val playerId: String,
@@ -396,6 +416,109 @@ object PairingClient {
             }
         } catch (_: Exception) {
             session
+        }
+    }
+
+    suspend fun requestAiJury(
+        mode: String,
+        witnessLogs: List<String>,
+        chatHistory: List<ChatMessageDto>,
+        aliveAis: List<Triple<String, String, Pair<String, String>>>,
+        candidates: List<RosterPlayerDto>
+    ): AiJuryResponseDto = withContext(Dispatchers.IO) {
+        try {
+            val payload = JSONObject().apply {
+                put("mode", mode)
+                put("witnessLogs", JSONArray(witnessLogs.takeLast(8)))
+                put(
+                    "chatHistory",
+                    JSONArray().apply {
+                        chatHistory.takeLast(10).forEach { m ->
+                            put(
+                                JSONObject().apply {
+                                    put("senderName", m.senderName)
+                                    put("senderSkin", m.senderSkin)
+                                    put("text", m.text)
+                                }
+                            )
+                        }
+                    }
+                )
+                put(
+                    "aliveAis",
+                    JSONArray().apply {
+                        aliveAis.forEach { (id, name, skinRoom) ->
+                            put(
+                                JSONObject().apply {
+                                    put("id", id)
+                                    put("name", name)
+                                    put("skin", skinRoom.first)
+                                    put("room", skinRoom.second)
+                                }
+                            )
+                        }
+                    }
+                )
+                put(
+                    "candidates",
+                    JSONArray().apply {
+                        candidates.filter { it.alive }.forEach { c ->
+                            put(
+                                JSONObject().apply {
+                                    put("id", c.playerId)
+                                    put("name", c.ownerName)
+                                    put("skin", c.skinLabel)
+                                }
+                            )
+                        }
+                    }
+                )
+            }
+            val req = Request.Builder()
+                .url("$BASE_URL/api/ai/jury")
+                .post(payload.toString().toRequestBody(JSON_MEDIA))
+                .build()
+            client.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) return@withContext AiJuryResponseDto()
+                val json = JSONObject(res.body?.string().orEmpty())
+                val engine = json.optString("engine", "rule-fallback")
+                val replies = mutableListOf<AiJuryReplyDto>()
+                val rArr = json.optJSONArray("replies")
+                if (rArr != null) {
+                    for (i in 0 until rArr.length()) {
+                        val o = rArr.optJSONObject(i) ?: continue
+                        val text = o.optString("text", "").trim()
+                        if (text.isNotEmpty()) {
+                            replies.add(
+                                AiJuryReplyDto(
+                                    aiId = o.optString("aiId", "ai_$i"),
+                                    name = o.optString("name", "🤖 AI"),
+                                    skin = o.optString("skin", "🔴 빨강"),
+                                    text = text
+                                )
+                            )
+                        }
+                    }
+                }
+                val votes = mutableListOf<AiJuryVoteDto>()
+                val vArr = json.optJSONArray("votes")
+                if (vArr != null) {
+                    for (i in 0 until vArr.length()) {
+                        val o = vArr.optJSONObject(i) ?: continue
+                        votes.add(
+                            AiJuryVoteDto(
+                                aiId = o.optString("aiId", "ai_$i"),
+                                aiName = o.optString("aiName", "🤖 AI"),
+                                targetId = o.optString("targetId", "SKIP"),
+                                reason = o.optString("reason", "")
+                            )
+                        )
+                    }
+                }
+                AiJuryResponseDto(engine = engine, replies = replies, votes = votes)
+            }
+        } catch (_: Exception) {
+            AiJuryResponseDto()
         }
     }
 

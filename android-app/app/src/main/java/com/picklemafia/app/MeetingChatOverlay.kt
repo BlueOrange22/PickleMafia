@@ -483,7 +483,7 @@ fun MeetingChatOverlay(
                                 isSending = false
                             }
                         } else {
-                            localMessages = localMessages + ChatMessageDto(
+                            val myMsg = ChatMessageDto(
                                 id = "me_${System.currentTimeMillis()}",
                                 senderName = "나 (🟢 초록)",
                                 senderSkin = "🟢 초록",
@@ -491,35 +491,54 @@ fun MeetingChatOverlay(
                                 time = "방금",
                                 isSystem = false
                             )
-                            val responder = aiCitizens.filter { it.alive }.randomOrNull()
-                            if (responder != null) {
-                                val looksHuman = trimmed.contains("!") || trimmed.contains("ㅋㅋ") ||
-                                    trimmed.contains("아니") || trimmed.contains("진짜")
+                            val updatedHistory = localMessages + myMsg
+                            localMessages = updatedHistory
+
+                            val aliveAis = aiCitizens.filter { it.alive }
+                            if (aliveAis.isNotEmpty()) {
                                 scope.launch {
-                                    delay((1400L..2600L).random())
-                                    val reply = if (looksHuman) {
-                                        listOf(
-                                            "🟢 초록 말투 좀 이상한데?",
-                                            "🟢 초록 방금 좀 수상함.",
-                                            "🟢 초록 왜 흥분함?"
-                                        ).random()
-                                    } else {
-                                        val rRoom = roomShortNameAt(responder.x, responder.y)
-                                        listOf(
-                                            "나 ${rRoom}에 있었음.",
-                                            "$rRoom?",
-                                            "알리바이 확인 중...",
-                                            "다른 애 위치는?"
-                                        ).random()
+                                    val aiPayload = aliveAis.map { st ->
+                                        Triple(
+                                            st.spec.id,
+                                            st.spec.displayName,
+                                            st.spec.skin.label to roomShortNameAt(st.x, st.y)
+                                        )
                                     }
-                                    localMessages = localMessages + ChatMessageDto(
-                                        id = "ai_r_${System.currentTimeMillis()}",
-                                        senderName = responder.spec.displayName,
-                                        senderSkin = responder.spec.skin.label,
-                                        text = reply,
-                                        time = "방금",
-                                        isSystem = false
+                                    val juryRes = PairingClient.requestAiJury(
+                                        mode = "DISCUSS",
+                                        witnessLogs = witnessLogs,
+                                        chatHistory = updatedHistory,
+                                        aliveAis = aiPayload,
+                                        candidates = localRoster
                                     )
+                                    if (juryRes.replies.isNotEmpty()) {
+                                        juryRes.replies.forEachIndexed { idx, rep ->
+                                            delay(if (idx == 0) 900L else 1300L)
+                                            localMessages = localMessages + ChatMessageDto(
+                                                id = "ai_j_${System.currentTimeMillis()}_$idx",
+                                                senderName = rep.name,
+                                                senderSkin = rep.skin,
+                                                text = rep.text,
+                                                time = if (juryRes.engine.startsWith("gemini")) "AI" else "방금",
+                                                isSystem = false
+                                            )
+                                        }
+                                    } else {
+                                        // Offline safety fallback
+                                        val responder = aliveAis.random()
+                                        delay(1200L)
+                                        val rRoom = roomShortNameAt(responder.x, responder.y)
+                                        val looksHuman = trimmed.contains("!") || trimmed.contains("ㅋㅋ")
+                                        val reply = if (looksHuman) "🟢 초록 좀 수상함." else "나 ${rRoom}에 있었음."
+                                        localMessages = localMessages + ChatMessageDto(
+                                            id = "ai_r_${System.currentTimeMillis()}",
+                                            senderName = responder.spec.displayName,
+                                            senderSkin = responder.spec.skin.label,
+                                            text = reply,
+                                            time = "방금",
+                                            isSystem = false
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -619,22 +638,65 @@ fun MeetingChatOverlay(
                                 onSessionUpdated(updated)
                             }
                         } else {
-                            val chosen = localRoster.firstOrNull { it.playerId == myVotedTarget }
-                            localVoteResult = when {
-                                chosen == null -> "⚖️ 건너뛰기(스킵)로 아무도 추방되지 않았습니다."
-                                chosen.playerId == "me" && playerRole == PvpHumanRole.DODO ->
-                                    "🐦 투표로 추방되었습니다! [훼방꾼 도도새 단독 승리]!"
-                                chosen.playerId == "me" ->
-                                    "🛡️ 인간 마피아임이 들켜 추방되었습니다! [AI 시민 배심원단 승리]!"
-                                else -> {
-                                    onAiCitizenEjected(chosen.playerId)
-                                    val remainAi = aiCitizens.count { it.alive && it.spec.id != chosen.playerId }
-                                    if (remainAi <= 2 && playerRole.isMafia) {
-                                        "🚨 ${chosen.ownerName} 추방! AI 시민이 2명 이하로 줄어 [${playerRole.fullName} 승리]!"
-                                    } else {
-                                        "🚨 ${chosen.ownerName}님이 추방되었습니다! (정체: AI 시민 · 생존 AI ${remainAi}명)"
+                            isSending = true
+                            scope.launch {
+                                val aliveAis = aiCitizens.filter { it.alive }
+                                val aiPayload = aliveAis.map { st ->
+                                    Triple(
+                                        st.spec.id,
+                                        st.spec.displayName,
+                                        st.spec.skin.label to roomShortNameAt(st.x, st.y)
+                                    )
+                                }
+                                val juryRes = PairingClient.requestAiJury(
+                                    mode = "VOTE",
+                                    witnessLogs = witnessLogs,
+                                    chatHistory = localMessages,
+                                    aliveAis = aiPayload,
+                                    candidates = localRoster
+                                )
+                                val combined = localVotes.toMutableMap()
+                                if (myPlayerId !in combined) combined[myPlayerId] = "SKIP"
+                                juryRes.votes.forEach { v ->
+                                    combined[v.aiId] = v.targetId
+                                }
+                                localVotes = combined
+
+                                val tally = mutableMapOf<String, Int>()
+                                combined.values.forEach { t ->
+                                    if (t != "SKIP") tally[t] = (tally[t] ?: 0) + 1
+                                }
+                                val sorted = tally.entries.sortedByDescending { it.value }
+                                val topTargetId = when {
+                                    sorted.isEmpty() -> null
+                                    sorted.size >= 2 && sorted[0].value == sorted[1].value -> null
+                                    else -> sorted[0].key
+                                }
+                                val chosen = localRoster.firstOrNull { it.playerId == topTargetId }
+                                val jurySummary = if (juryRes.votes.isNotEmpty()) {
+                                    "\n🤖 AI 배심원(${juryRes.engine}): " + juryRes.votes.take(3).joinToString(", ") { v ->
+                                        val tName = localRoster.firstOrNull { it.playerId == v.targetId }?.skinLabel ?: "스킵"
+                                        "${v.aiName.replace("🤖 ", "")}→$tName(${v.reason})"
+                                    }
+                                } else ""
+
+                                localVoteResult = when {
+                                    chosen == null -> "⚖️ 동률 또는 스킵으로 아무도 추방되지 않았습니다.$jurySummary"
+                                    chosen.playerId == "me" && playerRole == PvpHumanRole.DODO ->
+                                        "🐦 AI 배심원 투표로 추방되었습니다! [훼방꾼 도도새 단독 승리]$jurySummary"
+                                    chosen.playerId == "me" ->
+                                        "🛡️ 인간 마피아임이 들켜 추방되었습니다! [AI 시민 배심원단 승리]$jurySummary"
+                                    else -> {
+                                        onAiCitizenEjected(chosen.playerId)
+                                        val remainAi = aiCitizens.count { it.alive && it.spec.id != chosen.playerId }
+                                        if (remainAi <= 2 && playerRole.isMafia) {
+                                            "🚨 ${chosen.ownerName} 추방! AI 시민이 2명 이하로 줄어 [${playerRole.fullName} 승리]$jurySummary"
+                                        } else {
+                                            "🚨 ${chosen.ownerName}님이 추방되었습니다! (정체: AI 시민 · 생존 AI ${remainAi}명)$jurySummary"
+                                        }
                                     }
                                 }
+                                isSending = false
                             }
                         }
                     },
