@@ -519,7 +519,7 @@ fun MeetingChatOverlay(
                                                 senderName = rep.name,
                                                 senderSkin = rep.skin,
                                                 text = rep.text,
-                                                time = if (juryRes.engine.startsWith("gemini")) "AI" else "방금",
+                                                time = if (juryRes.engine != "rule-fallback" && juryRes.engine != "offline") "AI" else "방금",
                                                 isSystem = false
                                             )
                                         }

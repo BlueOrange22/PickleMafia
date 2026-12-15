@@ -88,6 +88,61 @@ function buildRuleFallback(mode, witnessLogs, chatHistory, aliveAis, candidates)
   return { engine: 'rule-fallback', replies, votes: [] };
 }
 
+async function callOpenAiJury(apiKey, mode, witnessLogs, chatHistory, aliveAis, candidates) {
+  const model = 'gpt-4o-mini';
+  const systemPrompt = [
+    '너는 "역 튜링 테스트 마피아" 게임의 AI 시민 배심원단 시뮬레이터다.',
+    '규칙:',
+    '1. 모든 AI 시민은 반드시 짧은 15~25자 한국어 카드 조합 말투로만 말한다. (예: "나 아까 식당에 있었음.", "광장에서 🟢 초록 좀 수상함?", "🔴 빨강 얘기 거짓말 같음...")',
+    '2. 절대 "경고:", "시스템:", "보고합니다" 같은 딱딱한 로봇 말투나 긴 문장을 쓰지 마라.',
+    '3. 이름은 반드시 색깔 이름(🟢 초록, 🔴 빨강, 🔵 파랑, 🟣 보라)과 8개 방 이름(광장, 병원, 사무소, 도서관, 발전실, 식당, 뒷골목, 창고)만 사용한다.',
+    '4. 추론 비중: 목격 로그와 발언의 알리바이 모순 70% + 감정 부호(!, ㅋㅋ)나 수상한 행동 30%.',
+    '5. 반드시 유효한 JSON 객체만 출력한다.'
+  ].join('\n');
+
+  const userPayload = {
+    mode,
+    witnessLogs: witnessLogs.slice(-8),
+    recentChat: chatHistory.slice(-10),
+    aliveAis,
+    candidates,
+    requiredOutputFormat:
+      mode === 'VOTE'
+        ? { votes: [{ aiId: 'string', aiName: 'string', targetId: 'candidateId or SKIP', reason: '15자 이내 짧은 이유' }] }
+        : { replies: [{ aiId: 'string', name: 'string', skin: 'string', text: '15~25자 짧은 카드 말투 1줄' }] }
+  };
+
+  const resp = await fetch('https://api.openai.com/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${apiKey}`
+    },
+    body: JSON.stringify({
+      model,
+      temperature: 0.7,
+      max_tokens: 512,
+      response_format: { type: 'json_object' },
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: JSON.stringify(userPayload) }
+      ]
+    })
+  });
+
+  if (!resp.ok) {
+    throw new Error(`OpenAI HTTP ${resp.status}`);
+  }
+  const data = await resp.json();
+  const rawText = data?.choices?.[0]?.message?.content || '';
+  const parsed = JSON.parse(rawText);
+  return {
+    engine: model,
+    replies: Array.isArray(parsed.replies) ? parsed.replies.slice(0, 2) : [],
+    votes: Array.isArray(parsed.votes) ? parsed.votes : []
+  };
+}
+
 async function callGeminiJury(apiKey, mode, witnessLogs, chatHistory, aliveAis, candidates) {
   const model = 'gemini-2.5-flash';
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
@@ -159,20 +214,32 @@ export async function onRequestPost(context) {
     return jsonResponse({ ok: true, engine: 'none', replies: [], votes: [] });
   }
 
-  const apiKey = context.env?.GEMINI_API_KEY || '';
-  if (apiKey) {
+  const openAiKey = context.env?.OPENAI_API_KEY || '';
+  const geminiKey = context.env?.GEMINI_API_KEY || '';
+  let lastError = null;
+
+  if (openAiKey) {
     try {
-      const result = await callGeminiJury(apiKey, mode, witnessLogs, chatHistory, aliveAis, candidates);
+      const result = await callOpenAiJury(openAiKey, mode, witnessLogs, chatHistory, aliveAis, candidates);
       if ((mode === 'DISCUSS' && result.replies.length > 0) || (mode === 'VOTE' && result.votes.length > 0)) {
         return jsonResponse({ ok: true, ...result });
       }
     } catch (err) {
-      // Fall back seamlessly so gameplay never breaks
-      const fallback = buildRuleFallback(mode, witnessLogs, chatHistory, aliveAis, candidates);
-      return jsonResponse({ ok: true, ...fallback, fallbackReason: String(err?.message || 'gemini_error') });
+      lastError = String(err?.message || 'openai_error');
+    }
+  }
+
+  if (geminiKey) {
+    try {
+      const result = await callGeminiJury(geminiKey, mode, witnessLogs, chatHistory, aliveAis, candidates);
+      if ((mode === 'DISCUSS' && result.replies.length > 0) || (mode === 'VOTE' && result.votes.length > 0)) {
+        return jsonResponse({ ok: true, ...result });
+      }
+    } catch (err) {
+      lastError = String(err?.message || 'gemini_error');
     }
   }
 
   const fallback = buildRuleFallback(mode, witnessLogs, chatHistory, aliveAis, candidates);
-  return jsonResponse({ ok: true, ...fallback });
+  return jsonResponse({ ok: true, ...fallback, ...(lastError ? { fallbackReason: lastError } : {}) });
 }
