@@ -370,12 +370,23 @@ fun MafiaMapPlayArea(
     val redGBmp = ImageBitmap.imageResource(id = R.drawable.pickle_red_g)
     val blueBBmp = ImageBitmap.imageResource(id = R.drawable.pickle_blue_b)
     val lavenderHBmp = ImageBitmap.imageResource(id = R.drawable.pickle_lavender_h)
+    val deadGreenBmp = ImageBitmap.imageResource(id = R.drawable.penguin_dead_green)
+    val deadRedBmp = ImageBitmap.imageResource(id = R.drawable.penguin_dead_red)
+    val deadBlueBmp = ImageBitmap.imageResource(id = R.drawable.penguin_dead_blue)
+    val deadPurpleBmp = ImageBitmap.imageResource(id = R.drawable.penguin_dead_purple)
 
     fun bitmapFor(skin: PickleRoleSkin): ImageBitmap = when (skin) {
         PickleRoleSkin.GREEN_P -> greenPBmp
         PickleRoleSkin.RED_G -> redGBmp
         PickleRoleSkin.BLUE_B -> blueBBmp
         PickleRoleSkin.LAVENDER_H -> lavenderHBmp
+    }
+
+    fun deadBitmapFor(skin: PickleRoleSkin): ImageBitmap = when (skin) {
+        PickleRoleSkin.GREEN_P -> deadGreenBmp
+        PickleRoleSkin.RED_G -> deadRedBmp
+        PickleRoleSkin.BLUE_B -> deadBlueBmp
+        PickleRoleSkin.LAVENDER_H -> deadPurpleBmp
     }
 
     fun skinFromId(id: String): PickleRoleSkin =
@@ -853,17 +864,14 @@ fun MafiaMapPlayArea(
                             namePaint
                         )
                     } else {
-                        // Fallen body marker on the floor
-                        drawCircle(
-                            color = Color(0xCC9E1B24),
-                            radius = 18f * scale,
-                            center = sp
-                        )
-                        drawContext.canvas.nativeCanvas.drawText(
-                            "☠️",
-                            sp.x,
-                            sp.y + 7f * scale,
-                            namePaint
+                        // Knocked-out penguin body sprite on the floor
+                        drawPickleSprite(
+                            bitmap = deadBitmapFor(st.spec.skin),
+                            center = sp,
+                            bobOffset = 0f,
+                            tiltDeg = 0f,
+                            scale = scale * 1.05f,
+                            facingRight = st.facingRight
                         )
                     }
                 }
