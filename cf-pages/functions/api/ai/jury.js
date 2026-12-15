@@ -88,16 +88,32 @@ function buildRuleFallback(mode, witnessLogs, chatHistory, aliveAis, candidates)
   return { engine: 'rule-fallback', replies, votes: [] };
 }
 
-async function callOpenAiJury(apiKey, mode, witnessLogs, chatHistory, aliveAis, candidates) {
-  const model = 'gpt-4o-mini';
+function buildJuryPrompts(mode, witnessLogs, chatHistory, aliveAis, candidates) {
   const systemPrompt = [
-    '너는 "역 튜링 테스트 마피아" 게임의 AI 시민 배심원단 시뮬레이터다.',
-    '규칙:',
-    '1. 모든 AI 시민은 반드시 짧은 15~25자 한국어 카드 조합 말투로만 말한다. (예: "나 아까 식당에 있었음.", "광장에서 🟢 초록 좀 수상함?", "🔴 빨강 얘기 거짓말 같음...")',
-    '2. 절대 "경고:", "시스템:", "보고합니다" 같은 딱딱한 로봇 말투나 긴 문장을 쓰지 마라.',
-    '3. 이름은 반드시 색깔 이름(🟢 초록, 🔴 빨강, 🔵 파랑, 🟣 보라)과 8개 방 이름(광장, 병원, 사무소, 도서관, 발전실, 식당, 뒷골목, 창고)만 사용한다.',
-    '4. 추론 비중: 목격 로그와 발언의 알리바이 모순 70% + 감정 부호(!, ㅋㅋ)나 수상한 행동 30%.',
-    '5. 반드시 유효한 JSON 객체만 출력한다.'
+    '너는 "피클 마피아(역 튜링 테스트 마피아)" 앱의 AI 시민 배심원단 시뮬레이터다.',
+    '게임 세계관: 8개 방(광장, 병원, 사무소, 도서관, 발전실, 식당, 뒷골목, 창고)으로 이뤄진 저택에서 AI 시민 5명이 순찰하며, 인간(라이벌 마피아 또는 도도새)이 AI인 척 숨어 있다.',
+    '',
+    '[필수 말투 규칙 - 앱의 4슬롯 카드 조합기와 100% 동일한 톤 유지]',
+    '1. 모든 AI 발언(text)은 반드시 10~24자 이내의 짧은 한국어 반말 음슴체 1문장으로만 쓴다.',
+    '   허용 패턴 예시:',
+    '   - "나 아까 식당에 있었음."',
+    '   - "🟢 초록 병원 얘기 거짓말 같음."',
+    '   - "식당에서 🟢 초록 좀 수상함?"',
+    '   - "뒷골목 시신 근처에서 🔴 빨강 봄."',
+    '   - "광장 쪽으로 🔵 파랑 지나감."',
+    '   - "병원에서 🟣 보라랑 같이 있었음."',
+    '   - "누군가 거짓말함..."',
+    '2. 자기 자신을 가리킬 때는 절대 자기 색깔 이름을 쓰지 말고 반드시 "나"라고 말한다. (예: 알파가 🔴 빨강이면 "🔴 빨강은~" 금지, "나 아까~" 사용)',
+    '3. AI 시민은 차분한 논리형이므로 절대 느낌표(!)나 웃음(ㅋㅋ)을 쓰지 않는다. 문장 끝은 ".", "?", "..." 중 하나만 사용한다.',
+    '4. "경고:", "시스템:", "분석 결과", "보고합니다" 같은 로봇 말투나 긴 설명 문장을 절대 쓰지 않는다.',
+    '5. 캐릭터 호칭은 반드시 색깔 이름(🟢 초록, 🔴 빨강, 🔵 파랑, 🟣 보라)만 사용하고, 장소는 8개 방 이름(광장, 병원, 사무소, 도서관, 발전실, 식당, 뒷골목, 창고)만 사용한다.',
+    '',
+    '[추리 및 토론 규칙]',
+    '6. 알리바이 모순 최우선(비중 70%): witnessLogs에 "X가 A방에서 목격됨" 기록이 있는데 recentChat에서 X가 "나 B방에 있었음"이라고 거짓말하면, 목격한 AI가 즉시 그 모순을 짚어 반박한다.',
+    '7. 인간 말투·어그로 감지(비중 30%): recentChat에서 "!" 또는 "ㅋㅋ"를 쓰거나, witnessLogs에 "수상함", "정전", "경보" 기록이 남은 대상을 인간으로 의심한다.',
+    '8. DISCUSS 모드에서는 생존 AI 중 서로 다른 2명(1명만 남았으면 1명)이 답한다. 1번 화자는 최신 발언/목격 모순에 직접 반응하고, 2번 화자는 다른 시각(질문, 동조, 또는 본인 위치 알리바이)을 말한다. 두 사람이 똑같은 말을 반복하지 마라.',
+    '9. VOTE 모드에서는 aliveAis의 모든 AI가 정확히 1표씩 투표한다. targetId는 반드시 candidates 중 alive=true인 id 또는 "SKIP"이어야 하며, 절대 자기 자신(ai.id)에게 투표하지 마라. 직접 목격·모순 증거가 뚜렷하면 그 대상에게 표를 모으고, 근거가 약한 AI는 다른 의심 대상이나 "SKIP"을 선택해 자연스러운 투표를 만든다. reason은 6~14자 한국어로 아주 짧게 쓴다.',
+    '10. 반드시 유효한 JSON 객체만 출력한다.'
   ].join('\n');
 
   const userPayload = {
@@ -105,12 +121,86 @@ async function callOpenAiJury(apiKey, mode, witnessLogs, chatHistory, aliveAis, 
     witnessLogs: witnessLogs.slice(-8),
     recentChat: chatHistory.slice(-10),
     aliveAis,
-    candidates,
+    candidates: candidates.filter((c) => c.alive !== false),
     requiredOutputFormat:
       mode === 'VOTE'
-        ? { votes: [{ aiId: 'string', aiName: 'string', targetId: 'candidateId or SKIP', reason: '15자 이내 짧은 이유' }] }
-        : { replies: [{ aiId: 'string', name: 'string', skin: 'string', text: '15~25자 짧은 카드 말투 1줄' }] }
+        ? {
+            votes: [
+              {
+                aiId: 'aliveAis[].id',
+                aiName: 'aliveAis[].name',
+                targetId: 'alive candidate id or SKIP (never aiId)',
+                reason: '6~14자 짧은 투표 사유'
+              }
+            ]
+          }
+        : {
+            replies: [
+              {
+                aiId: 'aliveAis[].id',
+                name: 'aliveAis[].name',
+                skin: 'aliveAis[].skin',
+                text: '10~24자 카드 조합 말투 1줄 (!, ㅋㅋ 금지)'
+              }
+            ]
+          }
   };
+
+  return { systemPrompt, userPayload };
+}
+
+function sanitizeJuryResult(engine, mode, parsed, aliveAis, candidates) {
+  const aiMap = new Map(aliveAis.map((a) => [a.id, a]));
+  const aliveCandIds = new Set(candidates.filter((c) => c.alive !== false).map((c) => c.id));
+
+  if (mode === 'VOTE') {
+    const rawVotes = Array.isArray(parsed.votes) ? parsed.votes : [];
+    const seen = new Set();
+    const votes = [];
+    for (const v of rawVotes) {
+      const ai = aiMap.get(v?.aiId);
+      if (!ai || seen.has(ai.id)) continue;
+      seen.add(ai.id);
+      let targetId = String(v?.targetId || 'SKIP');
+      if (targetId !== 'SKIP' && (!aliveCandIds.has(targetId) || targetId === ai.id)) {
+        targetId = 'SKIP';
+      }
+      const reason = String(v?.reason || '동선 의심').replace(/\s+/g, ' ').trim().slice(0, 18);
+      votes.push({
+        aiId: ai.id,
+        aiName: ai.name,
+        targetId,
+        reason: reason || '동선 의심'
+      });
+    }
+    return { engine, replies: [], votes };
+  }
+
+  const rawReplies = Array.isArray(parsed.replies) ? parsed.replies : [];
+  const replies = [];
+  for (const r of rawReplies.slice(0, 2)) {
+    const ai = aiMap.get(r?.aiId) || aliveAis[replies.length];
+    if (!ai) continue;
+    let text = String(r?.text || '')
+      .replace(/[!ㅋ]+/g, '.')
+      .replace(/\.{4,}/g, '...')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 32);
+    if (!text) continue;
+    replies.push({
+      aiId: ai.id,
+      name: ai.name,
+      skin: ai.skin,
+      text
+    });
+  }
+  return { engine, replies, votes: [] };
+}
+
+async function callOpenAiJury(apiKey, mode, witnessLogs, chatHistory, aliveAis, candidates) {
+  const model = 'gpt-4o-mini';
+  const { systemPrompt, userPayload } = buildJuryPrompts(mode, witnessLogs, chatHistory, aliveAis, candidates);
 
   const resp = await fetch('https://api.openai.com/v1/chat/completions', {
     method: 'POST',
@@ -120,7 +210,7 @@ async function callOpenAiJury(apiKey, mode, witnessLogs, chatHistory, aliveAis, 
     },
     body: JSON.stringify({
       model,
-      temperature: 0.7,
+      temperature: 0.65,
       max_tokens: 512,
       response_format: { type: 'json_object' },
       messages: [
@@ -136,38 +226,13 @@ async function callOpenAiJury(apiKey, mode, witnessLogs, chatHistory, aliveAis, 
   const data = await resp.json();
   const rawText = data?.choices?.[0]?.message?.content || '';
   const parsed = JSON.parse(rawText);
-  return {
-    engine: model,
-    replies: Array.isArray(parsed.replies) ? parsed.replies.slice(0, 2) : [],
-    votes: Array.isArray(parsed.votes) ? parsed.votes : []
-  };
+  return sanitizeJuryResult(model, mode, parsed, aliveAis, candidates);
 }
 
 async function callGeminiJury(apiKey, mode, witnessLogs, chatHistory, aliveAis, candidates) {
   const model = 'gemini-2.5-flash';
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
-
-  const systemPrompt = [
-    '너는 "역 튜링 테스트 마피아" 게임의 AI 시민 배심원단 시뮬레이터다.',
-    '규칙:',
-    '1. 모든 AI 시민은 반드시 짧은 15~25자 한국어 카드 조합 말투로만 말한다. (예: "나 아까 식당에 있었음.", "광장에서 🟢 초록 좀 수상함?", "🔴 빨강 얘기 거짓말 같음...")',
-    '2. 절대 "경고:", "시스템:", "보고합니다" 같은 딱딱한 로봇 말투나 긴 문장을 쓰지 마라.',
-    '3. 이름은 반드시 색깔 이름(🟢 초록, 🔴 빨강, 🔵 파랑, 🟣 보라)과 8개 방 이름(광장, 병원, 사무소, 도서관, 발전실, 식당, 뒷골목, 창고)만 사용한다.',
-    '4. 추론 비중: 목격 로그와 발언의 알리바이 모순 70% + 감정 부호(!, ㅋㅋ)나 수상한 행동 30%.',
-    '5. 반드시 유효한 JSON 객체만 출력한다.'
-  ].join('\n');
-
-  const userPayload = {
-    mode,
-    witnessLogs: witnessLogs.slice(-8),
-    recentChat: chatHistory.slice(-10),
-    aliveAis,
-    candidates,
-    requiredOutputFormat:
-      mode === 'VOTE'
-        ? { votes: [{ aiId: 'string', aiName: 'string', targetId: 'candidateId or SKIP', reason: '15자 이내 짧은 이유' }] }
-        : { replies: [{ aiId: 'string', name: 'string', skin: 'string', text: '15~25자 짧은 카드 말투 1줄' }] }
-  };
+  const { systemPrompt, userPayload } = buildJuryPrompts(mode, witnessLogs, chatHistory, aliveAis, candidates);
 
   const resp = await fetch(url, {
     method: 'POST',
@@ -176,7 +241,7 @@ async function callGeminiJury(apiKey, mode, witnessLogs, chatHistory, aliveAis, 
       systemInstruction: { parts: [{ text: systemPrompt }] },
       contents: [{ role: 'user', parts: [{ text: JSON.stringify(userPayload) }] }],
       generationConfig: {
-        temperature: 0.7,
+        temperature: 0.65,
         maxOutputTokens: 512,
         responseMimeType: 'application/json'
       }
@@ -189,11 +254,7 @@ async function callGeminiJury(apiKey, mode, witnessLogs, chatHistory, aliveAis, 
   const data = await resp.json();
   const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
   const parsed = JSON.parse(rawText);
-  return {
-    engine: model,
-    replies: Array.isArray(parsed.replies) ? parsed.replies.slice(0, 2) : [],
-    votes: Array.isArray(parsed.votes) ? parsed.votes : []
-  };
+  return sanitizeJuryResult(model, mode, parsed, aliveAis, candidates);
 }
 
 export async function onRequestPost(context) {
