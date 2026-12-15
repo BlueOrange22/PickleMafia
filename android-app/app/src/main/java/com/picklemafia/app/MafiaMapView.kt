@@ -1,12 +1,16 @@
 package com.picklemafia.app
 
+import android.content.Context
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -25,8 +29,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -67,6 +74,21 @@ enum class PickleRoleSkin(val label: String, val drawableRes: Int) {
     LAVENDER_H("🟣 보라", R.drawable.pickle_lavender_h)
 }
 
+enum class PenguinHat(val label: String, val drawableRes: Int?) {
+    NONE("없음", null),
+    DETECTIVE("탐정", R.drawable.hat_detective),
+    FEDORA("페도라", R.drawable.hat_fedora),
+    PROPELLER("프로펠러", R.drawable.hat_propeller),
+    CROWN("왕관", R.drawable.hat_crown),
+    BERET("베레모", R.drawable.hat_beret),
+    CHEF("요리사", R.drawable.hat_chef);
+
+    companion object {
+        fun fromId(id: String?): PenguinHat =
+            entries.firstOrNull { it.name == id } ?: NONE
+    }
+}
+
 enum class PvpHumanRole(
     val id: String,
     val shortLabel: String,
@@ -82,6 +104,7 @@ data class AiCitizenSpec(
     val id: String,
     val displayName: String,
     val skin: PickleRoleSkin,
+    val hat: PenguinHat = PenguinHat.NONE,
     val waypoints: List<Offset>,
     val speed: Float
 )
@@ -136,6 +159,7 @@ private val FIVE_AI_CITIZENS = listOf(
         id = "ai_alpha",
         displayName = "🤖 알파",
         skin = PickleRoleSkin.RED_G,
+        hat = PenguinHat.DETECTIVE,
         waypoints = listOf(
             Offset(672f, 310f),
             Offset(672f, 130f),
@@ -148,6 +172,7 @@ private val FIVE_AI_CITIZENS = listOf(
         id = "ai_beta",
         displayName = "🤖 베타",
         skin = PickleRoleSkin.BLUE_B,
+        hat = PenguinHat.BERET,
         waypoints = listOf(
             Offset(1010f, 140f),
             Offset(1200f, 155f),
@@ -160,6 +185,7 @@ private val FIVE_AI_CITIZENS = listOf(
         id = "ai_gamma",
         displayName = "🤖 감마",
         skin = PickleRoleSkin.LAVENDER_H,
+        hat = PenguinHat.PROPELLER,
         waypoints = listOf(
             Offset(672f, 640f),
             Offset(1010f, 625f),
@@ -172,6 +198,7 @@ private val FIVE_AI_CITIZENS = listOf(
         id = "ai_delta",
         displayName = "🤖 델타",
         skin = PickleRoleSkin.BLUE_B,
+        hat = PenguinHat.CHEF,
         waypoints = listOf(
             Offset(195f, 380f),
             Offset(145f, 160f),
@@ -186,6 +213,7 @@ private val FIVE_AI_CITIZENS = listOf(
         id = "ai_epsilon",
         displayName = "🤖 엡실론",
         skin = PickleRoleSkin.RED_G,
+        hat = PenguinHat.NONE,
         waypoints = listOf(
             Offset(1150f, 380f),
             Offset(1200f, 640f),
@@ -365,6 +393,13 @@ fun MafiaMapPlayArea(
         liveSession?.phase == "MEETING" ||
         liveSession?.phase == "RESULT"
 
+    val context = LocalContext.current
+    val hatPrefs = remember { context.getSharedPreferences("pickle_mafia_prefs", Context.MODE_PRIVATE) }
+    var selectedHat by remember {
+        mutableStateOf(PenguinHat.fromId(hatPrefs.getString("selected_hat", PenguinHat.NONE.name)))
+    }
+    var hatPickerOpen by remember { mutableStateOf(false) }
+
     val mapBmp = ImageBitmap.imageResource(id = R.drawable.map_wide_manor)
     val greenPBmp = ImageBitmap.imageResource(id = R.drawable.pickle_green_p)
     val redGBmp = ImageBitmap.imageResource(id = R.drawable.pickle_red_g)
@@ -374,6 +409,22 @@ fun MafiaMapPlayArea(
     val deadRedBmp = ImageBitmap.imageResource(id = R.drawable.penguin_dead_red)
     val deadBlueBmp = ImageBitmap.imageResource(id = R.drawable.penguin_dead_blue)
     val deadPurpleBmp = ImageBitmap.imageResource(id = R.drawable.penguin_dead_purple)
+    val hatDetectiveBmp = ImageBitmap.imageResource(id = R.drawable.hat_detective)
+    val hatFedoraBmp = ImageBitmap.imageResource(id = R.drawable.hat_fedora)
+    val hatPropellerBmp = ImageBitmap.imageResource(id = R.drawable.hat_propeller)
+    val hatCrownBmp = ImageBitmap.imageResource(id = R.drawable.hat_crown)
+    val hatBeretBmp = ImageBitmap.imageResource(id = R.drawable.hat_beret)
+    val hatChefBmp = ImageBitmap.imageResource(id = R.drawable.hat_chef)
+
+    fun hatBitmapFor(hat: PenguinHat): ImageBitmap? = when (hat) {
+        PenguinHat.NONE -> null
+        PenguinHat.DETECTIVE -> hatDetectiveBmp
+        PenguinHat.FEDORA -> hatFedoraBmp
+        PenguinHat.PROPELLER -> hatPropellerBmp
+        PenguinHat.CROWN -> hatCrownBmp
+        PenguinHat.BERET -> hatBeretBmp
+        PenguinHat.CHEF -> hatChefBmp
+    }
 
     fun bitmapFor(skin: PickleRoleSkin): ImageBitmap = when (skin) {
         PickleRoleSkin.GREEN_P -> greenPBmp
@@ -623,7 +674,8 @@ fun MafiaMapPlayArea(
                 skinLabel = shownSkin.label,
                 visibleNpcs = witnessLogs.takeLast(3),
                 wallPeekSummary = "생존 AI 시민 ${aiCitizens.count { it.alive }}명",
-                emote = activeEmote
+                emote = activeEmote,
+                hatId = selectedHat.name
             )
             onSessionUpdated(current)
             delay(2000L)
@@ -717,6 +769,8 @@ fun MafiaMapPlayArea(
                 MeetingChatOverlay(
                     liveSession = liveSession,
                     playerRole = activeRole,
+                    playerSkin = shownSkin,
+                    playerHat = selectedHat,
                     aiCitizens = aiCitizens,
                     witnessLogs = witnessLogs,
                     meetingBanner = meetingBanner,
@@ -749,8 +803,9 @@ fun MafiaMapPlayArea(
                     .pointerInput(Unit) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
-                            if (emoteWheelOpen) {
+                            if (emoteWheelOpen || hatPickerOpen) {
                                 emoteWheelOpen = false
+                                hatPickerOpen = false
                                 do {
                                     val ev = awaitPointerEvent()
                                 } while (ev.changes.any { it.pressed })
@@ -855,12 +910,14 @@ fun MafiaMapPlayArea(
                             bobOffset = npcBob,
                             tiltDeg = npcTilt,
                             scale = scale,
-                            facingRight = st.facingRight
+                            facingRight = st.facingRight,
+                            hatBitmap = hatBitmapFor(st.spec.hat)
                         )
+                        val nameY = if (st.spec.hat != PenguinHat.NONE) sp.y - 42f * scale else sp.y - 32f * scale
                         drawContext.canvas.nativeCanvas.drawText(
                             st.spec.displayName,
                             sp.x,
-                            sp.y - 32f * scale,
+                            nameY,
                             namePaint
                         )
                     } else {
@@ -879,22 +936,29 @@ fun MafiaMapPlayArea(
                 // 3) Draw real remote human players (Rival Mafia / Dodo)
                 remotePlayers.forEach { rp ->
                     val sp = worldToScreen(rp.ownerX, rp.ownerY)
+                    val rpHat = PenguinHat.fromId(rp.hatId)
                     drawPickleSprite(
                         bitmap = bitmapFor(skinFromId(rp.skinId)),
                         center = sp,
                         bobOffset = 0f,
                         tiltDeg = 0f,
                         scale = scale,
-                        facingRight = rp.facingRight
+                        facingRight = rp.facingRight,
+                        hatBitmap = hatBitmapFor(rpHat)
                     )
+                    val nameY = if (rpHat != PenguinHat.NONE) sp.y - 42f * scale else sp.y - 32f * scale
                     drawContext.canvas.nativeCanvas.drawText(
                         rp.ownerName,
                         sp.x,
-                        sp.y - 32f * scale,
+                        nameY,
                         namePaint
                     )
                     if (!rp.emote.isNullOrBlank()) {
-                        drawEmoteBubble(sp, rp.emote, scale)
+                        drawEmoteBubble(
+                            center = Offset(sp.x, sp.y - if (rpHat != PenguinHat.NONE) 10f * scale else 0f),
+                            emoji = rp.emote,
+                            scale = scale
+                        )
                     }
                 }
 
@@ -925,12 +989,16 @@ fun MafiaMapPlayArea(
                     bobOffset = bobOffset,
                     tiltDeg = tiltDeg,
                     scale = scale,
-                    facingRight = facingRight
+                    facingRight = facingRight,
+                    hatBitmap = hatBitmapFor(selectedHat)
                 )
                 val myEmote = activeEmote
                 if (!myEmote.isNullOrBlank()) {
                     drawEmoteBubble(
-                        center = Offset(playerScreen.x, playerScreen.y - bobOffset),
+                        center = Offset(
+                            playerScreen.x,
+                            playerScreen.y - bobOffset - if (selectedHat != PenguinHat.NONE) 10f * scale else 0f
+                        ),
                         emoji = myEmote,
                         scale = scale
                     )
@@ -1005,7 +1073,8 @@ fun MafiaMapPlayArea(
                                                     skinLabel = shownSkin.label,
                                                     visibleNpcs = witnessLogs.takeLast(3),
                                                     wallPeekSummary = "생존 AI 시민 ${aiCitizens.count { it.alive }}명",
-                                                    emote = emoji
+                                                    emote = emoji,
+                                                    hatId = selectedHat.name
                                                 )
                                                 onSessionUpdated(updated)
                                             }
@@ -1029,27 +1098,182 @@ fun MafiaMapPlayArea(
                     }
                 }
             } else {
-                Box(
+                Column(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(10.dp)
-                        .size(42.dp)
-                        .clip(CircleShape)
-                        .background(if (emoteCooldownSec > 0) Color(0xCC243247) else Color(0xE81C2B42))
-                        .border(
-                            1.5.dp,
-                            if (emoteCooldownSec > 0) Color(0xFF566B8A) else accentYellow,
-                            CircleShape
-                        )
-                        .clickable(enabled = emoteCooldownSec == 0) { emoteWheelOpen = true },
-                    contentAlignment = Alignment.Center
+                        .padding(10.dp),
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        text = if (emoteCooldownSec > 0) "${emoteCooldownSec}s" else "😊",
-                        color = Color.White,
-                        fontSize = if (emoteCooldownSec > 0) 12.sp else 19.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                    // Floating Hat Picker Panel (modular cosmetic hat switcher)
+                    if (hatPickerOpen) {
+                        Column(
+                            modifier = Modifier
+                                .widthIn(max = 280.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xEE141E30))
+                                .border(1.5.dp, accentYellow, RoundedCornerShape(12.dp))
+                                .padding(horizontal = 8.dp, vertical = 7.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "🎩 모자 장착 (${selectedHat.label})",
+                                    color = accentYellow,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "✕",
+                                    color = Color(0xFFAEC0D8),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .clickable { hatPickerOpen = false }
+                                        .padding(horizontal = 4.dp)
+                                )
+                            }
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                items(PenguinHat.entries) { hat ->
+                                    val active = hat == selectedHat
+                                    Column(
+                                        modifier = Modifier
+                                            .width(50.dp)
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .background(if (active) Color(0xFF3A5230) else Color(0xFF21314A))
+                                            .border(
+                                                1.5.dp,
+                                                if (active) accentYellow else Color(0xFF445A7C),
+                                                RoundedCornerShape(9.dp)
+                                            )
+                                            .clickable {
+                                                selectedHat = hat
+                                                hatPrefs.edit().putString("selected_hat", hat.name).apply()
+                                                hatPickerOpen = false
+                                                actionNotice = if (hat == PenguinHat.NONE) {
+                                                    "🎩 모자를 벗었습니다."
+                                                } else {
+                                                    "🎩 '${hat.label}' 모자를 장착했습니다."
+                                                }
+                                                val sess = liveSession
+                                                if (sess != null) {
+                                                    scope.launch {
+                                                        val updated = PairingClient.syncState(
+                                                            session = sess,
+                                                            ownerRoom = currentRoomName(playerX, playerY),
+                                                            ownerX = playerX,
+                                                            ownerY = playerY,
+                                                            facingRight = facingRight,
+                                                            skinId = shownSkin.name,
+                                                            skinLabel = shownSkin.label,
+                                                            visibleNpcs = witnessLogs.takeLast(3),
+                                                            wallPeekSummary = "생존 AI 시민 ${aiCitizens.count { it.alive }}명",
+                                                            emote = activeEmote,
+                                                            hatId = hat.name
+                                                        )
+                                                        onSessionUpdated(updated)
+                                                    }
+                                                }
+                                            }
+                                            .padding(vertical = 5.dp, horizontal = 3.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.size(32.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            if (hat.drawableRes != null) {
+                                                Image(
+                                                    painter = painterResource(id = hat.drawableRes),
+                                                    contentDescription = hat.label,
+                                                    contentScale = ContentScale.Fit,
+                                                    modifier = Modifier.size(30.dp)
+                                                )
+                                            } else {
+                                                Text(
+                                                    text = "🚫",
+                                                    fontSize = 15.sp
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = hat.label,
+                                            color = if (active) accentYellow else Color.White,
+                                            fontSize = 9.sp,
+                                            fontWeight = if (active) FontWeight.ExtraBold else FontWeight.Medium,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        // Hat cosmetic trigger button
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(CircleShape)
+                                .background(if (hatPickerOpen) Color(0xFF334E2E) else Color(0xE81C2B42))
+                                .border(
+                                    1.5.dp,
+                                    if (hatPickerOpen || selectedHat != PenguinHat.NONE) accentYellow else Color(0xFF566B8A),
+                                    CircleShape
+                                )
+                                .clickable {
+                                    hatPickerOpen = !hatPickerOpen
+                                    emoteWheelOpen = false
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (selectedHat.drawableRes != null) {
+                                Image(
+                                    painter = painterResource(id = selectedHat.drawableRes!!),
+                                    contentDescription = selectedHat.label,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            } else {
+                                Text(text = "🎩", fontSize = 18.sp)
+                            }
+                        }
+
+                        // Map Emote trigger button
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(CircleShape)
+                                .background(if (emoteCooldownSec > 0) Color(0xCC243247) else Color(0xE81C2B42))
+                                .border(
+                                    1.5.dp,
+                                    if (emoteCooldownSec > 0) Color(0xFF566B8A) else accentYellow,
+                                    CircleShape
+                                )
+                                .clickable(enabled = emoteCooldownSec == 0) {
+                                    hatPickerOpen = false
+                                    emoteWheelOpen = true
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (emoteCooldownSec > 0) "${emoteCooldownSec}s" else "😊",
+                                color = Color.White,
+                                fontSize = if (emoteCooldownSec > 0) 12.sp else 19.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1262,7 +1486,8 @@ private fun DrawScope.drawPickleSprite(
     bobOffset: Float,
     tiltDeg: Float,
     scale: Float,
-    facingRight: Boolean
+    facingRight: Boolean,
+    hatBitmap: ImageBitmap? = null
 ) {
     val spriteSize = (56f * scale).roundToInt().coerceAtLeast(28)
 
@@ -1279,6 +1504,16 @@ private fun DrawScope.drawPickleSprite(
             dstOffset = IntOffset(-spriteSize / 2, -spriteSize / 2),
             dstSize = IntSize(spriteSize, spriteSize)
         )
+        if (hatBitmap != null) {
+            val hatSize = (spriteSize * 0.56f).roundToInt().coerceAtLeast(16)
+            val hatCx = -(spriteSize * 0.01f).roundToInt()
+            val hatCy = -(spriteSize * 0.45f).roundToInt()
+            drawImage(
+                image = hatBitmap,
+                dstOffset = IntOffset(hatCx - hatSize / 2, hatCy - hatSize / 2),
+                dstSize = IntSize(hatSize, hatSize)
+            )
+        }
     }
 }
 

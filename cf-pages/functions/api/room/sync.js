@@ -40,7 +40,8 @@ export async function onRequestPost(context) {
       pairToken,
       ownerName: body.ownerName || '주인',
       skinId: body.skinId || 'GREEN_P',
-      skinLabel: body.skinLabel || '🟢 ㅍ(기본)',
+      skinLabel: body.skinLabel || '🟢 초록',
+      hatId: body.hatId || 'NONE',
       ownerRoom: body.ownerRoom || '🏛️ 중앙 광장',
       ownerX: typeof body.ownerX === 'number' ? Math.round(body.ownerX) : 672,
       ownerY: typeof body.ownerY === 'number' ? Math.round(body.ownerY) : 462,
@@ -64,6 +65,7 @@ export async function onRequestPost(context) {
   if (typeof body.facingRight === 'boolean') me.facingRight = body.facingRight;
   if (typeof body.skinId === 'string') me.skinId = body.skinId;
   if (typeof body.skinLabel === 'string') me.skinLabel = body.skinLabel;
+  if (typeof body.hatId === 'string') me.hatId = body.hatId.trim().slice(0, 24) || 'NONE';
   if (Array.isArray(body.visibleNpcs)) me.visibleNpcs = body.visibleNpcs;
   if (typeof body.wallPeekSummary === 'string') me.wallPeekSummary = body.wallPeekSummary;
   if (typeof body.clueText === 'string') me.clueText = body.clueText;
@@ -88,6 +90,7 @@ export async function onRequestPost(context) {
       ownerName: p.ownerName,
       skinId: p.skinId || 'RED_G',
       skinLabel: p.skinLabel || '🔴 빨강',
+      hatId: p.hatId || 'NONE',
       ownerRoom: p.ownerRoom || '🏛️ 중앙 광장',
       ownerX: p.ownerX ?? 672,
       ownerY: p.ownerY ?? 462,
