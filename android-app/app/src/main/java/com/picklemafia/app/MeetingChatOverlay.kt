@@ -98,12 +98,14 @@ fun MeetingChatOverlay(
     var subTab by remember { mutableStateOf("CHAT") } // CHAT | VOTE
     var isSending by remember { mutableStateOf(false) }
 
-    // 4-slot Card Combiner state (each nullable = "선택안함")
+    // 4-slot Card Combiner state (each nullable = "선택안함") — card-only, no free keyboard input
     var selTarget by remember { mutableStateOf<String?>(null) }
     var selPlace by remember { mutableStateOf<String?>(null) }
     var selAction by remember { mutableStateOf<String?>(null) }
     var selPunct by remember { mutableStateOf<String?>(null) }
-    var inputText by remember { mutableStateOf("") }
+    val assembledText = remember(selTarget, selPlace, selAction, selPunct) {
+        buildCardSentence(selTarget, selPlace, selAction, selPunct)
+    }
 
     // Free real-time chat with per-send cooldown
     var chatCooldownSec by remember { mutableIntStateOf(0) }
@@ -230,7 +232,6 @@ fun MeetingChatOverlay(
         selPlace = p
         selAction = a
         selPunct = pu
-        inputText = buildCardSentence(t, p, a, pu)
     }
 
     Column(
@@ -417,39 +418,58 @@ fun MeetingChatOverlay(
                 )
             }
 
-            // Input preview (freely editable) + Real-time Send with Cooldown
+            // Read-only Card Preview Bar (no keyboard / free-text input) + Real-time Send with Cooldown
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                OutlinedTextField(
-                    value = inputText,
-                    onValueChange = { inputText = it.take(80) },
-                    placeholder = {
-                        Text(
-                            text = "카드 선택(하나만도 OK) 또는 직접 입력...",
-                            color = Color(0xFF8A9BB5),
-                            fontSize = 11.5.sp
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 44.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF142033))
+                        .border(
+                            1.5.dp,
+                            if (assembledText.isNotEmpty()) accentYellow else Color(0xFF3A4F73),
+                            RoundedCornerShape(10.dp)
                         )
-                    },
-                    singleLine = true,
-                    textStyle = LocalTextStyle.current.copy(fontSize = 12.5.sp),
-                    modifier = Modifier.weight(1f),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedBorderColor = accentYellow,
-                        unfocusedBorderColor = Color(0xFF475E84)
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = assembledText.ifEmpty { "위 카드를 눌러 문장을 조합하세요" },
+                        color = if (assembledText.isNotEmpty()) Color.White else Color(0xFF7B8FA8),
+                        fontSize = 13.sp,
+                        fontWeight = if (assembledText.isNotEmpty()) FontWeight.Bold else FontWeight.Normal,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f)
                     )
-                )
-                val canSend = !isSending && chatCooldownSec == 0 && inputText.trim().isNotEmpty()
+                    if (assembledText.isNotEmpty()) {
+                        Text(
+                            text = "✕",
+                            color = Color(0xFFAEC0D8),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clickable {
+                                    selTarget = null
+                                    selPlace = null
+                                    selAction = null
+                                    selPunct = null
+                                }
+                                .padding(start = 8.dp)
+                        )
+                    }
+                }
+                val canSend = !isSending && chatCooldownSec == 0 && assembledText.trim().isNotEmpty()
                 Button(
                     onClick = {
-                        val trimmed = inputText.trim()
+                        val trimmed = assembledText.trim()
                         if (trimmed.isEmpty() || isSending || chatCooldownSec > 0) return@Button
                         chatCooldownSec = CHAT_COOLDOWN_SEC
-                        inputText = ""
                         selTarget = null
                         selPlace = null
                         selAction = null
