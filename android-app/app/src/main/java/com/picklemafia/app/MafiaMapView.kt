@@ -6,7 +6,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,6 +44,12 @@ import kotlin.math.sin
 
 private const val WORLD_W = 1344f
 private const val WORLD_H = 756f
+
+private class MapTouchHolder(
+    var active: Boolean = false,
+    var screenX: Float = 0f,
+    var screenY: Float = 0f
+)
 
 private val MAP_EMOTES = listOf("👋", "❓", "😂", "😱", "👍", "💢")
 
@@ -305,11 +310,13 @@ fun MafiaMapPlayArea(
     fun skinFromId(id: String): PickleRoleSkin =
         PickleRoleSkin.entries.firstOrNull { it.name == id } ?: PickleRoleSkin.RED_G
 
-    // Normalized 8-direction movement vector & tap-to-move target
+    // Normalized 8-direction movement vector & zero-lag touch-follow / tap-to-move
     var moveVec by remember { mutableStateOf(Offset.Zero) }
     var tapTarget by remember { mutableStateOf<Offset?>(null) }
+    var isMapHolding by remember { mutableStateOf(false) }
+    val mapTouch = remember { MapTouchHolder() }
     var mapCanvasSize by remember { mutableStateOf(IntSize.Zero) }
-    val isMoving = moveVec != Offset.Zero || tapTarget != null
+    val isMoving = moveVec != Offset.Zero || tapTarget != null || isMapHolding
 
     // Map Emote Radial Wheel state (pure visual expression, 2.5s display, 2s cooldown)
     var emoteWheelOpen by remember { mutableStateOf(false) }
@@ -369,6 +376,33 @@ fun MafiaMapPlayArea(
                 if (isWalkable(nextX, playerY, radius)) playerX = nextX
                 if (isWalkable(playerX, nextY, radius)) playerY = nextY
                 walkPhase += 0.35f
+            } else if (mapTouch.active && mapCanvasSize.width > 0 && mapCanvasSize.height > 0) {
+                // Continuous zero-lag hold-to-follow: recompute world target from live camera every frame
+                val w = mapCanvasSize.width.toFloat()
+                val h = mapCanvasSize.height.toFloat()
+                val sc = (w / 310f).coerceAtLeast(1.15f)
+                val drawW = (WORLD_W * sc).roundToInt()
+                val drawH = (WORLD_H * sc).roundToInt()
+                val camX = (w / 2f - playerX * sc).coerceIn((w - drawW).coerceAtMost(0f), 0f)
+                val camY = (h / 2f - playerY * sc).coerceIn((h - drawH).coerceAtMost(0f), 0f)
+                val wx = ((mapTouch.screenX - camX) / sc).coerceIn(28f, WORLD_W - 28f)
+                val wy = ((mapTouch.screenY - camY) / sc).coerceIn(28f, WORLD_H - 28f)
+                tapTarget = Offset(wx, wy)
+
+                val tdx = wx - playerX
+                val tdy = wy - playerY
+                val tdist = hypot(tdx, tdy)
+                if (tdist > speed + 3f) {
+                    val dx = (tdx / tdist) * speed
+                    val dy = (tdy / tdist) * speed
+                    if (dx < -0.1f) facingRight = false
+                    else if (dx > 0.1f) facingRight = true
+                    val nextX = playerX + dx
+                    val nextY = playerY + dy
+                    if (isWalkable(nextX, playerY, radius)) playerX = nextX
+                    if (isWalkable(playerX, nextY, radius)) playerY = nextY
+                    walkPhase += 0.35f
+                }
             } else {
                 val target = tapTarget
                 if (target != null) {
@@ -624,22 +658,46 @@ fun MafiaMapPlayArea(
                     .fillMaxSize()
                     .onSizeChanged { mapCanvasSize = it }
                     .pointerInput(Unit) {
-                        detectTapGestures { tapOffset ->
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
                             if (emoteWheelOpen) {
                                 emoteWheelOpen = false
-                                return@detectTapGestures
+                                do {
+                                    val ev = awaitPointerEvent()
+                                } while (ev.changes.any { it.pressed })
+                                return@awaitEachGesture
                             }
-                            if (mapCanvasSize.width <= 0 || mapCanvasSize.height <= 0) return@detectTapGestures
-                            val w = mapCanvasSize.width.toFloat()
-                            val h = mapCanvasSize.height.toFloat()
-                            val sc = (w / 310f).coerceAtLeast(1.15f)
-                            val drawW = (WORLD_W * sc).roundToInt()
-                            val drawH = (WORLD_H * sc).roundToInt()
-                            val camX = (w / 2f - playerX * sc).coerceIn((w - drawW).coerceAtMost(0f), 0f)
-                            val camY = (h / 2f - playerY * sc).coerceIn((h - drawH).coerceAtMost(0f), 0f)
-                            val wx = ((tapOffset.x - camX) / sc).coerceIn(28f, WORLD_W - 28f)
-                            val wy = ((tapOffset.y - camY) / sc).coerceIn(28f, WORLD_H - 28f)
-                            tapTarget = Offset(wx, wy)
+                            mapTouch.screenX = down.position.x
+                            mapTouch.screenY = down.position.y
+                            mapTouch.active = true
+                            isMapHolding = true
+                            if (mapCanvasSize.width > 0 && mapCanvasSize.height > 0) {
+                                val w = mapCanvasSize.width.toFloat()
+                                val h = mapCanvasSize.height.toFloat()
+                                val sc = (w / 310f).coerceAtLeast(1.15f)
+                                val drawW = (WORLD_W * sc).roundToInt()
+                                val drawH = (WORLD_H * sc).roundToInt()
+                                val camX = (w / 2f - playerX * sc).coerceIn((w - drawW).coerceAtMost(0f), 0f)
+                                val camY = (h / 2f - playerY * sc).coerceIn((h - drawH).coerceAtMost(0f), 0f)
+                                tapTarget = Offset(
+                                    ((down.position.x - camX) / sc).coerceIn(28f, WORLD_W - 28f),
+                                    ((down.position.y - camY) / sc).coerceIn(28f, WORLD_H - 28f)
+                                )
+                            }
+                            try {
+                                while (true) {
+                                    val ev = awaitPointerEvent()
+                                    val activeChange = ev.changes.firstOrNull { it.pressed }
+                                    if (activeChange == null) {
+                                        break
+                                    }
+                                    mapTouch.screenX = activeChange.position.x
+                                    mapTouch.screenY = activeChange.position.y
+                                }
+                            } finally {
+                                mapTouch.active = false
+                                isMapHolding = false
+                            }
                         }
                     }
             ) {
