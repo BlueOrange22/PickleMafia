@@ -6,7 +6,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -24,6 +26,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
@@ -42,6 +45,8 @@ import kotlin.math.sin
 
 private const val WORLD_W = 1344f
 private const val WORLD_H = 756f
+
+private val MAP_EMOTES = listOf("👋", "❓", "😂", "😱", "👍", "💢")
 
 private data class MapRoom(
     val id: String,
@@ -300,15 +305,33 @@ fun MafiaMapPlayArea(
     fun skinFromId(id: String): PickleRoleSkin =
         PickleRoleSkin.entries.firstOrNull { it.name == id } ?: PickleRoleSkin.RED_G
 
-    // Normalized 8-direction movement vector
+    // Normalized 8-direction movement vector & tap-to-move target
     var moveVec by remember { mutableStateOf(Offset.Zero) }
-    val isMoving = moveVec != Offset.Zero
+    var tapTarget by remember { mutableStateOf<Offset?>(null) }
+    var mapCanvasSize by remember { mutableStateOf(IntSize.Zero) }
+    val isMoving = moveVec != Offset.Zero || tapTarget != null
 
-    // 1s timer for Kill cooldown, Chameleon disguise, & Blackout duration
+    // Map Emote Radial Wheel state (pure visual expression, 2.5s display, 2s cooldown)
+    var emoteWheelOpen by remember { mutableStateOf(false) }
+    var activeEmote by remember { mutableStateOf<String?>(null) }
+    var emoteHideAtMs by remember { mutableLongStateOf(0L) }
+    var emoteCooldownSec by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(emoteHideAtMs) {
+        if (emoteHideAtMs > 0L) {
+            delay(2500L)
+            if (System.currentTimeMillis() >= emoteHideAtMs - 50L) {
+                activeEmote = null
+            }
+        }
+    }
+
+    // 1s timer for Kill cooldown, Chameleon disguise, Blackout, & Emote cooldown
     LaunchedEffect(Unit) {
         while (true) {
             delay(1000L)
             if (killCooldownSec > 0) killCooldownSec--
+            if (emoteCooldownSec > 0) emoteCooldownSec--
             if (blackoutRemainSec > 0) {
                 blackoutRemainSec--
                 if (blackoutRemainSec == 0) {
@@ -335,6 +358,7 @@ fun MafiaMapPlayArea(
         while (true) {
             val v = moveVec
             if (v != Offset.Zero) {
+                tapTarget = null
                 val dx = v.x * speed
                 val dy = v.y * speed
                 if (dx < -0.1f) facingRight = false
@@ -345,6 +369,32 @@ fun MafiaMapPlayArea(
                 if (isWalkable(nextX, playerY, radius)) playerX = nextX
                 if (isWalkable(playerX, nextY, radius)) playerY = nextY
                 walkPhase += 0.35f
+            } else {
+                val target = tapTarget
+                if (target != null) {
+                    val tdx = target.x - playerX
+                    val tdy = target.y - playerY
+                    val tdist = hypot(tdx, tdy)
+                    if (tdist <= speed + 4f) {
+                        tapTarget = null
+                    } else {
+                        val dx = (tdx / tdist) * speed
+                        val dy = (tdy / tdist) * speed
+                        if (dx < -0.1f) facingRight = false
+                        else if (dx > 0.1f) facingRight = true
+                        val prevX = playerX
+                        val prevY = playerY
+                        val nextX = playerX + dx
+                        val nextY = playerY + dy
+                        if (isWalkable(nextX, playerY, radius)) playerX = nextX
+                        if (isWalkable(playerX, nextY, radius)) playerY = nextY
+                        if (hypot(playerX - prevX, playerY - prevY) < 0.3f) {
+                            tapTarget = null
+                        } else {
+                            walkPhase += 0.35f
+                        }
+                    }
+                }
             }
 
             // Advance alive AI citizens
@@ -449,7 +499,8 @@ fun MafiaMapPlayArea(
                 skinId = shownSkin.name,
                 skinLabel = shownSkin.label,
                 visibleNpcs = witnessLogs.takeLast(3),
-                wallPeekSummary = "생존 AI 시민 ${aiCitizens.count { it.alive }}명"
+                wallPeekSummary = "생존 AI 시민 ${aiCitizens.count { it.alive }}명",
+                emote = activeEmote
             )
             onSessionUpdated(current)
             delay(2000L)
@@ -568,7 +619,30 @@ fun MafiaMapPlayArea(
                 .background(Color(0xFF1A222D))
                 .border(2.dp, darkOutline, RoundedCornerShape(16.dp))
         ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onSizeChanged { mapCanvasSize = it }
+                    .pointerInput(Unit) {
+                        detectTapGestures { tapOffset ->
+                            if (emoteWheelOpen) {
+                                emoteWheelOpen = false
+                                return@detectTapGestures
+                            }
+                            if (mapCanvasSize.width <= 0 || mapCanvasSize.height <= 0) return@detectTapGestures
+                            val w = mapCanvasSize.width.toFloat()
+                            val h = mapCanvasSize.height.toFloat()
+                            val sc = (w / 310f).coerceAtLeast(1.15f)
+                            val drawW = (WORLD_W * sc).roundToInt()
+                            val drawH = (WORLD_H * sc).roundToInt()
+                            val camX = (w / 2f - playerX * sc).coerceIn((w - drawW).coerceAtMost(0f), 0f)
+                            val camY = (h / 2f - playerY * sc).coerceIn((h - drawH).coerceAtMost(0f), 0f)
+                            val wx = ((tapOffset.x - camX) / sc).coerceIn(28f, WORLD_W - 28f)
+                            val wy = ((tapOffset.y - camY) / sc).coerceIn(28f, WORLD_H - 28f)
+                            tapTarget = Offset(wx, wy)
+                        }
+                    }
+            ) {
                 // Expanded 1.5x deeper map scale for spacious Goose-Goose-Duck exploration
                 val scale = (size.width / 310f).coerceAtLeast(1.15f)
                 val mapDrawW = (WORLD_W * scale).roundToInt()
@@ -675,9 +749,29 @@ fun MafiaMapPlayArea(
                         sp.y - 32f * scale,
                         namePaint
                     )
+                    if (!rp.emote.isNullOrBlank()) {
+                        drawEmoteBubble(sp, rp.emote, scale)
+                    }
                 }
 
-                // 4) Draw player's own Pickle character (shows disguised skin when Chameleon active!)
+                // 3.5) Tap-to-move destination ring on floor
+                val curTap = tapTarget
+                if (curTap != null) {
+                    val tsp = worldToScreen(curTap.x, curTap.y)
+                    drawCircle(
+                        color = Color(0x445FA838),
+                        radius = 16f * scale,
+                        center = tsp
+                    )
+                    drawCircle(
+                        color = Color(0xFF8BE28B),
+                        radius = 16f * scale,
+                        center = tsp,
+                        style = Stroke(width = 2.2f * scale)
+                    )
+                }
+
+                // 4) Draw player's own Penguin character (shows disguised skin when Chameleon active!)
                 val playerScreen = worldToScreen(playerX, playerY)
                 val bobOffset = if (isMoving) abs(sin(walkPhase)) * 5.5f * scale else 0f
                 val tiltDeg = if (isMoving) sin(walkPhase) * 5f else 0f
@@ -689,6 +783,14 @@ fun MafiaMapPlayArea(
                     scale = scale,
                     facingRight = facingRight
                 )
+                val myEmote = activeEmote
+                if (!myEmote.isNullOrBlank()) {
+                    drawEmoteBubble(
+                        center = Offset(playerScreen.x, playerScreen.y - bobOffset),
+                        emoji = myEmote,
+                        scale = scale
+                    )
+                }
 
                 // Blackout sabotage dimming overlay (when 발전실 power switch triggered)
                 if (blackoutRemainSec > 0) {
@@ -712,6 +814,100 @@ fun MafiaMapPlayArea(
                     .align(if (mapExpanded) Alignment.Center else Alignment.TopEnd)
                     .padding(10.dp)
             )
+
+            // Bottom-Right Map Emote Trigger & 6-Emote Radial Wheel
+            if (emoteWheelOpen) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(10.dp)
+                        .size(164.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(156.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xD8141E30))
+                            .border(1.5.dp, accentYellow, CircleShape)
+                    )
+                    MAP_EMOTES.forEachIndexed { idx, emoji ->
+                        val angleRad = (idx * 60.0 - 90.0) * PI / 180.0
+                        val offX = (cos(angleRad) * 52.0).dp
+                        val offY = (sin(angleRad) * 52.0).dp
+                        Box(
+                            modifier = Modifier
+                                .offset(x = offX, y = offY)
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF253754))
+                                .border(1.dp, Color(0xFF5A7399), CircleShape)
+                                .clickable {
+                                    emoteWheelOpen = false
+                                    if (emoteCooldownSec == 0) {
+                                        activeEmote = emoji
+                                        emoteHideAtMs = System.currentTimeMillis() + 2500L
+                                        emoteCooldownSec = 2
+                                        val sess = liveSession
+                                        if (sess != null) {
+                                            scope.launch {
+                                                val updated = PairingClient.syncState(
+                                                    session = sess,
+                                                    ownerRoom = currentRoomName(playerX, playerY),
+                                                    ownerX = playerX,
+                                                    ownerY = playerY,
+                                                    facingRight = facingRight,
+                                                    skinId = shownSkin.name,
+                                                    skinLabel = shownSkin.label,
+                                                    visibleNpcs = witnessLogs.takeLast(3),
+                                                    wallPeekSummary = "생존 AI 시민 ${aiCitizens.count { it.alive }}명",
+                                                    emote = emoji
+                                                )
+                                                onSessionUpdated(updated)
+                                            }
+                                        }
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(text = emoji, fontSize = 18.sp)
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF3A4D6B))
+                            .clickable { emoteWheelOpen = false },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("✕", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(10.dp)
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(if (emoteCooldownSec > 0) Color(0xCC243247) else Color(0xE81C2B42))
+                        .border(
+                            1.5.dp,
+                            if (emoteCooldownSec > 0) Color(0xFF566B8A) else accentYellow,
+                            CircleShape
+                        )
+                        .clickable(enabled = emoteCooldownSec == 0) { emoteWheelOpen = true },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (emoteCooldownSec > 0) "${emoteCooldownSec}s" else "😊",
+                        color = Color.White,
+                        fontSize = if (emoteCooldownSec > 0) 12.sp else 19.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
         }
 
         // Bottom control row: 8-way circular pad + 3-Player PvP role chips & Kill/Disguise/Taunt actions
@@ -940,6 +1136,40 @@ private fun DrawScope.drawPickleSprite(
             dstSize = IntSize(spriteSize, spriteSize)
         )
     }
+}
+
+private fun DrawScope.drawEmoteBubble(
+    center: Offset,
+    emoji: String,
+    scale: Float
+) {
+    val bubbleW = 36f * scale
+    val bubbleH = 30f * scale
+    val topLeft = Offset(center.x - bubbleW / 2f, center.y - 68f * scale)
+    drawRoundRect(
+        color = Color(0xF8FFFFFF),
+        topLeft = topLeft,
+        size = Size(bubbleW, bubbleH),
+        cornerRadius = CornerRadius(12f * scale, 12f * scale)
+    )
+    drawRoundRect(
+        color = Color(0xFF232B3A),
+        topLeft = topLeft,
+        size = Size(bubbleW, bubbleH),
+        cornerRadius = CornerRadius(12f * scale, 12f * scale),
+        style = Stroke(width = 2f * scale)
+    )
+    val emotePaint = android.graphics.Paint().apply {
+        isAntiAlias = true
+        textAlign = android.graphics.Paint.Align.CENTER
+        textSize = 18f * scale
+    }
+    drawContext.canvas.nativeCanvas.drawText(
+        emoji,
+        center.x,
+        topLeft.y + bubbleH * 0.72f,
+        emotePaint
+    )
 }
 
 @Composable

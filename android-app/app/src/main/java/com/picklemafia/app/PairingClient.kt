@@ -19,7 +19,8 @@ data class RemotePlayerState(
     val ownerX: Float,
     val ownerY: Float,
     val facingRight: Boolean,
-    val picklePaired: Boolean
+    val picklePaired: Boolean,
+    val emote: String? = null
 )
 
 data class ChatMessageDto(
@@ -165,7 +166,8 @@ object PairingClient {
         skinId: String,
         skinLabel: String,
         visibleNpcs: List<String>,
-        wallPeekSummary: String
+        wallPeekSummary: String,
+        emote: String? = null
     ): LiveRoomSession = withContext(Dispatchers.IO) {
         try {
             val payload = JSONObject().apply {
@@ -180,6 +182,7 @@ object PairingClient {
                 put("skinLabel", skinLabel)
                 put("visibleNpcs", JSONArray(visibleNpcs))
                 put("wallPeekSummary", wallPeekSummary)
+                if (!emote.isNullOrBlank()) put("emote", emote)
             }
             val req = Request.Builder()
                 .url("$BASE_URL/api/room/sync")
@@ -204,7 +207,8 @@ object PairingClient {
                                 ownerX = obj.optDouble("ownerX", 672.0).toFloat(),
                                 ownerY = obj.optDouble("ownerY", 462.0).toFloat(),
                                 facingRight = obj.optBoolean("facingRight", true),
-                                picklePaired = obj.optBoolean("picklePaired", false)
+                                picklePaired = obj.optBoolean("picklePaired", false),
+                                emote = obj.optString("emote", "").ifBlank { null }
                             )
                         )
                     }

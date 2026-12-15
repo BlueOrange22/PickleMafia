@@ -67,6 +67,10 @@ export async function onRequestPost(context) {
   if (Array.isArray(body.visibleNpcs)) me.visibleNpcs = body.visibleNpcs;
   if (typeof body.wallPeekSummary === 'string') me.wallPeekSummary = body.wallPeekSummary;
   if (typeof body.clueText === 'string') me.clueText = body.clueText;
+  if (typeof body.emote === 'string' && body.emote.trim()) {
+    me.emote = body.emote.trim().slice(0, 8);
+    me.emoteUntil = nowMs + 2800;
+  }
   me.lastSyncAt = nowIso;
 
   await saveRoom(room);
@@ -83,19 +87,20 @@ export async function onRequestPost(context) {
       playerId: p.playerId,
       ownerName: p.ownerName,
       skinId: p.skinId || 'RED_G',
-      skinLabel: p.skinLabel || '🔴 ㄱ',
+      skinLabel: p.skinLabel || '🔴 빨강',
       ownerRoom: p.ownerRoom || '🏛️ 중앙 광장',
       ownerX: p.ownerX ?? 672,
       ownerY: p.ownerY ?? 462,
       facingRight: p.facingRight !== false,
       alive: p.alive !== false,
+      emote: p.emoteUntil && p.emoteUntil > nowMs ? p.emote : null,
       picklePaired: !!p.picklePaired
     }));
 
   const rosterPlayers = activeAll.map((p) => ({
     playerId: p.playerId,
     ownerName: p.ownerName,
-    skinLabel: p.skinLabel || '🟢 ㅍ',
+    skinLabel: p.skinLabel || '🟢 초록',
     alive: p.alive !== false,
     isMe: p.pairToken === pairToken
   }));
