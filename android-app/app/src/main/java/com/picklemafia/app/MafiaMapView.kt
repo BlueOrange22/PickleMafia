@@ -363,9 +363,20 @@ fun MafiaMapPlayArea(
         }
     }
 
-    // Kill cooldown (10s) & action notice
+    // Kill cooldown (10s) & brief auto-hiding floating toast (no permanent tutorial text)
     var killCooldownSec by remember { mutableIntStateOf(0) }
-    var actionNotice by remember { mutableStateOf("AI 시민 5명이 순찰 중입니다. 들키지 않게 행동하세요!") }
+    var toastMsg by remember { mutableStateOf<String?>(null) }
+    var toastSeq by remember { mutableIntStateOf(0) }
+    fun showToast(msg: String) {
+        toastMsg = msg
+        toastSeq += 1
+    }
+    LaunchedEffect(toastSeq) {
+        if (toastMsg != null) {
+            delay(2300L)
+            toastMsg = null
+        }
+    }
 
     // 5 AI Citizens patrolling state + real witness logs recorded when they see the player
     var aiCitizens by remember {
@@ -475,14 +486,14 @@ fun MafiaMapPlayArea(
             if (blackoutRemainSec > 0) {
                 blackoutRemainSec--
                 if (blackoutRemainSec == 0) {
-                    actionNotice = "💡 발전실 전력이 자동으로 복구되었습니다."
+                    showToast("💡 전력 복구")
                 }
             }
             if (disguiseRemainSec > 0) {
                 disguiseRemainSec--
                 if (disguiseRemainSec == 0) {
                     disguisedSkin = null
-                    actionNotice = "🎨 카멜레온 위장이 해제되었습니다."
+                    showToast("🎨 위장 해제")
                 }
             }
         }
@@ -711,7 +722,7 @@ fun MafiaMapPlayArea(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "$roomLabel  |  🤖AI ${aliveAiCount}/5",
+                text = "$roomLabel · 🤖$aliveAiCount",
                 color = accentYellow,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold
@@ -721,14 +732,22 @@ fun MafiaMapPlayArea(
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                // Tap role badge directly to cycle test roles (MAFIA_A -> MAFIA_B -> DODO)
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(7.dp))
                         .background(if (activeRole.isMafia) Color(0xFF6B2430) else Color(0xFF543C78))
-                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                        .border(1.dp, Color(0x66FFFFFF), RoundedCornerShape(7.dp))
+                        .clickable {
+                            val list = PvpHumanRole.entries
+                            val next = list[(list.indexOf(activeRole) + 1) % list.size]
+                            localRole = next
+                            showToast(next.shortLabel)
+                        }
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
                     Text(
-                        text = if (disguiseRemainSec > 0) "🎨위장 ${disguiseRemainSec}s" else activeRole.shortLabel,
+                        text = if (disguiseRemainSec > 0) "🎨 ${disguiseRemainSec}s" else activeRole.shortLabel,
                         color = Color.White,
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold
@@ -740,7 +759,7 @@ fun MafiaMapPlayArea(
                         .clip(RoundedCornerShape(7.dp))
                         .background(Color(0xFFD94436))
                         .clickable {
-                            meetingBanner = "🔔 긴급 회의를 소집했습니다! AI 시민 5명 앞에서 AI인 척 연기하세요."
+                            meetingBanner = "🔔 긴급 회의"
                             val sess = liveSession
                             if (sess != null) {
                                 scope.launch {
@@ -1015,6 +1034,38 @@ fun MafiaMapPlayArea(
                 }
             }
 
+            // Brief auto-hiding floating toast pill (top-center inside map)
+            val currentToast = toastMsg
+            if (!currentToast.isNullOrBlank()) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 10.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(Color(0xDD141E30))
+                        .border(1.dp, accentYellow, RoundedCornerShape(20.dp))
+                        .padding(horizontal = 12.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        text = currentToast,
+                        color = Color.White,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            // Floating Bottom-Left 8-way D-Pad (Goose Goose Duck style — leaves full screen for map)
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(10.dp)
+            ) {
+                Circular8WayPad(
+                    onDirectionVectorChanged = { moveVec = it }
+                )
+            }
+
             // Schematic Goose-Goose-Duck style Mini-map overlay (tap to expand/collapse)
             var mapExpanded by remember { mutableStateOf(false) }
             SchematicMiniMapOverlay(
@@ -1156,11 +1207,7 @@ fun MafiaMapPlayArea(
                                                 selectedHat = hat
                                                 hatPrefs.edit().putString("selected_hat", hat.name).apply()
                                                 hatPickerOpen = false
-                                                actionNotice = if (hat == PenguinHat.NONE) {
-                                                    "🎩 모자를 벗었습니다."
-                                                } else {
-                                                    "🎩 '${hat.label}' 모자를 장착했습니다."
-                                                }
+                                                showToast(if (hat == PenguinHat.NONE) "🎩 해제" else "🎩 ${hat.label}")
                                                 val sess = liveSession
                                                 if (sess != null) {
                                                     scope.launch {
@@ -1216,6 +1263,69 @@ fun MafiaMapPlayArea(
                         }
                     }
 
+                    // Contextual Interact button (ONLY appears when standing near one of the 6 room objects!)
+                    val obj = nearbyInteractable
+                    if (obj != null) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(Color(0xEE0E8FA8))
+                                .border(1.5.dp, Color(0xFF9DF0FF), RoundedCornerShape(22.dp))
+                                .clickable {
+                                    when (obj.id) {
+                                        "power_switch" -> {
+                                            if (blackoutRemainSec > 0) {
+                                                blackoutRemainSec = 0
+                                                showToast("💡 전력 복구")
+                                            } else {
+                                                blackoutRemainSec = 8
+                                                witnessLogs = (witnessLogs + "⚡ 발전실 정전 발생").takeLast(8)
+                                                showToast("⚡ 정전 8초")
+                                            }
+                                        }
+                                        "med_scan" -> {
+                                            completedTasks += 1
+                                            witnessLogs = (witnessLogs + "💉 병원: ${shownSkin.label} 스캔").takeLast(8)
+                                            showToast("💉 스캔 완료 (${completedTasks})")
+                                        }
+                                        "cctv" -> {
+                                            val summary = aiCitizens.filter { it.alive }.take(3).joinToString(" · ") {
+                                                "${it.spec.skin.label}(${currentRoomName(it.x, it.y).replace(Regex("[^가-힣]"), "")})"
+                                            }
+                                            showToast("📹 $summary")
+                                        }
+                                        "coffee" -> {
+                                            completedTasks += 1
+                                            witnessLogs = (witnessLogs + "☕ 식당: ${shownSkin.label} 커피").takeLast(8)
+                                            showToast("☕ 커피 완료 (${completedTasks})")
+                                        }
+                                        "alarm_lever" -> {
+                                            witnessLogs = (witnessLogs + "🚨 창고 경보 (${shownSkin.label})").takeLast(8)
+                                            showToast("🚨 창고 경보")
+                                        }
+                                        "plaza_bell" -> {
+                                            meetingBanner = "🔔 광장 비상 회의"
+                                            localMeetingOpen = true
+                                        }
+                                    }
+                                }
+                                .padding(horizontal = 13.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            val shortInteract = when {
+                                obj.id == "power_switch" && blackoutRemainSec > 0 -> "💡 전력 복구"
+                                else -> "${obj.emoji} ${obj.name}"
+                            }
+                            Text(
+                                text = shortInteract,
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                    }
+
+                    // Row 1: Utility icons (Hat + Emote)
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -1223,9 +1333,9 @@ fun MafiaMapPlayArea(
                         // Hat cosmetic trigger button
                         Box(
                             modifier = Modifier
-                                .size(42.dp)
+                                .size(40.dp)
                                 .clip(CircleShape)
-                                .background(if (hatPickerOpen) Color(0xFF334E2E) else Color(0xE81C2B42))
+                                .background(if (hatPickerOpen) Color(0xFF334E2E) else Color(0xE01C2B42))
                                 .border(
                                     1.5.dp,
                                     if (hatPickerOpen || selectedHat != PenguinHat.NONE) accentYellow else Color(0xFF566B8A),
@@ -1242,19 +1352,19 @@ fun MafiaMapPlayArea(
                                     painter = painterResource(id = selectedHat.drawableRes!!),
                                     contentDescription = selectedHat.label,
                                     contentScale = ContentScale.Fit,
-                                    modifier = Modifier.size(28.dp)
+                                    modifier = Modifier.size(26.dp)
                                 )
                             } else {
-                                Text(text = "🎩", fontSize = 18.sp)
+                                Text(text = "🎩", fontSize = 17.sp)
                             }
                         }
 
                         // Map Emote trigger button
                         Box(
                             modifier = Modifier
-                                .size(42.dp)
+                                .size(40.dp)
                                 .clip(CircleShape)
-                                .background(if (emoteCooldownSec > 0) Color(0xCC243247) else Color(0xE81C2B42))
+                                .background(if (emoteCooldownSec > 0) Color(0xCC243247) else Color(0xE01C2B42))
                                 .border(
                                     1.5.dp,
                                     if (emoteCooldownSec > 0) Color(0xFF566B8A) else accentYellow,
@@ -1269,212 +1379,104 @@ fun MafiaMapPlayArea(
                             Text(
                                 text = if (emoteCooldownSec > 0) "${emoteCooldownSec}s" else "😊",
                                 color = Color.White,
-                                fontSize = if (emoteCooldownSec > 0) 12.sp else 19.sp,
+                                fontSize = if (emoteCooldownSec > 0) 11.sp else 18.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }
                     }
-                }
-            }
-        }
 
-        // Bottom control row: 8-way circular pad + 3-Player PvP role chips & Kill/Disguise/Taunt actions
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Circular8WayPad(
-                onDirectionVectorChanged = { moveVec = it }
-            )
-
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(start = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                // 3-Role PvP test switcher (Mafia A / Mafia B / Dodo)
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    PvpHumanRole.entries.forEach { role ->
-                        val active = role == activeRole
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(7.dp))
-                                .background(if (active) Color(0xFF5FA838) else Color(0xFF213049))
-                                .border(1.dp, if (active) accentYellow else Color(0xFF3A4F73), RoundedCornerShape(7.dp))
-                                .clickable {
-                                    localRole = role
-                                    actionNotice = "${role.fullName} 모드로 전환!"
-                                }
-                                .padding(vertical = 5.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = role.shortLabel,
-                                color = Color.White,
-                                fontSize = 10.sp,
-                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
-
-                // Role-specific action buttons
-                if (activeRole.isMafia) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        val canKill = killTarget != null && killCooldownSec == 0
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (canKill) Color(0xFFD94436) else Color(0xFF3A3038))
-                                .clickable(enabled = canKill) {
-                                    val victim = killTarget ?: return@clickable
-                                    aiCitizens = aiCitizens.map {
-                                        if (it.spec.id == victim.spec.id) it.copy(alive = false) else it
-                                    }
-                                    killCooldownSec = 10
-                                    actionNotice = "🔪 ${victim.spec.displayName} 제거 완료! 다른 AI가 시체를 보기 전에 도망치세요!"
-                                }
-                                .padding(vertical = 8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            val label = when {
-                                killCooldownSec > 0 -> "🔪 쿨타임 ${killCooldownSec}s"
-                                killTarget != null -> "🔪 ${killTarget.spec.displayName} 제거"
-                                else -> "🔪 대상 가까이"
-                            }
-                            Text(
-                                text = label,
-                                color = if (canKill) Color.White else Color(0xFF9E8D93),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                maxLines = 1
-                            )
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .weight(0.85f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(accentYellow)
-                                .clickable {
-                                    val pool = PickleRoleSkin.entries.filter { it != shownSkin }
-                                    disguisedSkin = pool.random()
-                                    disguiseRemainSec = 15
-                                    actionNotice = "🎨 15초간 ${disguisedSkin!!.label} 색깔로 위장했습니다!"
-                                }
-                                .padding(vertical = 8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = if (disguiseRemainSec > 0) "🎨 ${disguiseRemainSec}s" else "🎨 15초 위장",
-                                color = Color(0xFF162032),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                } else {
-                    // Dodo action: intentionally act suspicious to lure AI votes!
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFF8B5CF6))
-                            .clickable {
-                                val logEntry = "⚠️ AI 감시망: $roomLabel 에서 ${shownSkin.label} 개체가 인간처럼 수상하게 배회 중!"
-                                witnessLogs = (witnessLogs + logEntry).takeLast(8)
-                                actionNotice = "🎭 수상한 행동 완료! 회의에서 AI들이 당신을 인간으로 의심할 겁니다."
-                            }
-                            .padding(vertical = 8.dp),
-                        contentAlignment = Alignment.Center
+                    // Row 2: Main Goose Goose Duck-style Circular Action Buttons (Disguise + Kill / Dodo Aggro)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.Bottom
                     ) {
-                        Text(
-                            text = "🎭 수상한 척 어그로 (투표 유도)",
-                            color = Color.White,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                    }
-                }
+                        if (activeRole.isMafia) {
+                            // Disguise circular button
+                            Box(
+                                modifier = Modifier
+                                    .size(50.dp)
+                                    .clip(CircleShape)
+                                    .background(if (disguiseRemainSec > 0) Color(0xE8D49B2A) else Color(0xE8F3B73F))
+                                    .border(2.dp, Color(0xFF162032), CircleShape)
+                                    .clickable {
+                                        val pool = PickleRoleSkin.entries.filter { it != shownSkin }
+                                        disguisedSkin = pool.random()
+                                        disguiseRemainSec = 15
+                                        showToast("🎨 ${disguisedSkin!!.label} 위장")
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(text = "🎨", fontSize = 16.sp)
+                                    Text(
+                                        text = if (disguiseRemainSec > 0) "${disguiseRemainSec}s" else "위장",
+                                        color = Color(0xFF162032),
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                }
+                            }
 
-                // Object Interaction button (lights up when standing near any of the 6 room objects)
-                val obj = nearbyInteractable
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (obj != null) Color(0xFF0E8FA8) else Color(0xFF223149))
-                        .clickable(enabled = obj != null) {
-                            val target = obj ?: return@clickable
-                            when (target.id) {
-                                "power_switch" -> {
-                                    if (blackoutRemainSec > 0) {
-                                        blackoutRemainSec = 0
-                                        actionNotice = "💡 발전실 배전반을 조작해 전력을 복구했습니다!"
-                                    } else {
-                                        blackoutRemainSec = 8
-                                        witnessLogs = (witnessLogs + "⚡ 발전실에서 정전 스위치가 작동되었습니다!").takeLast(8)
-                                        actionNotice = "⚡ 8초간 정전 발생! 어두워진 틈을 타 이동하세요!"
-                                    }
+                            // Big Kill circular button
+                            val canKill = killTarget != null && killCooldownSec == 0
+                            Box(
+                                modifier = Modifier
+                                    .size(62.dp)
+                                    .clip(CircleShape)
+                                    .background(if (canKill) Color(0xF0D94436) else Color(0xCC2C2630))
+                                    .border(
+                                        2.5.dp,
+                                        if (canKill) Color(0xFFFFB4A8) else Color(0xFF564B58),
+                                        CircleShape
+                                    )
+                                    .clickable(enabled = canKill) {
+                                        val victim = killTarget ?: return@clickable
+                                        aiCitizens = aiCitizens.map {
+                                            if (it.spec.id == victim.spec.id) it.copy(alive = false) else it
+                                        }
+                                        killCooldownSec = 10
+                                        showToast("🔪 ${victim.spec.displayName} 제거")
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(text = "🔪", fontSize = 21.sp)
+                                    Text(
+                                        text = if (killCooldownSec > 0) "${killCooldownSec}s" else "제거",
+                                        color = if (canKill) Color.White else Color(0xFF9E8D93),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
                                 }
-                                "med_scan" -> {
-                                    completedTasks += 1
-                                    witnessLogs = (witnessLogs + "💉 병원 의무대: ${shownSkin.label} 건강 스캔 완료!").takeLast(8)
-                                    actionNotice = "💉 병원 건강 스캔 완료! (누적 미션 ${completedTasks}회 · 알리바이 기록됨)"
-                                }
-                                "cctv" -> {
-                                    val summary = aiCitizens.filter { it.alive }.take(3).joinToString(", ") {
-                                        "${it.spec.skin.label}(${currentRoomName(it.x, it.y).replace(Regex("[^가-힣]"), "")})"
-                                    }
-                                    actionNotice = "📹 도서관 CCTV 확인: $summary"
-                                }
-                                "coffee" -> {
-                                    completedTasks += 1
-                                    witnessLogs = (witnessLogs + "☕ 식당: ${shownSkin.label} 커피 내리기 완료!").takeLast(8)
-                                    actionNotice = "☕ 식당 커피 내리기 완료! (누적 미션 ${completedTasks}회)"
-                                }
-                                "alarm_lever" -> {
-                                    witnessLogs = (witnessLogs + "🚨 창고 비상 레버가 울렸습니다! (${shownSkin.label} 목격)").takeLast(8)
-                                    actionNotice = "🚨 창고 경보 작동! 주변 시선이 창고로 쏠립니다!"
-                                }
-                                "plaza_bell" -> {
-                                    meetingBanner = "🔔 광장 비상 종을 울려 긴급 회의를 소집했습니다!"
-                                    localMeetingOpen = true
+                            }
+                        } else {
+                            // Dodo big circular aggro button
+                            Box(
+                                modifier = Modifier
+                                    .size(62.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xF08B5CF6))
+                                    .border(2.5.dp, Color(0xFFD8B4FE), CircleShape)
+                                    .clickable {
+                                        val logEntry = "⚠️ $roomLabel: ${shownSkin.label} 수상함"
+                                        witnessLogs = (witnessLogs + logEntry).takeLast(8)
+                                        showToast("🎭 어그로 완료")
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(text = "🎭", fontSize = 21.sp)
+                                    Text(
+                                        text = "어그로",
+                                        color = Color.White,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
                                 }
                             }
                         }
-                        .padding(vertical = 7.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    val interactText = when {
-                        obj == null -> "🤚 사물 가까이 가면 상호작용 (⚡💉📹☕🚨🔔)"
-                        obj.id == "power_switch" && blackoutRemainSec > 0 -> "💡 배전반 전력 복구 (${blackoutRemainSec}s)"
-                        else -> "🤚 ${obj.emoji} ${obj.name} · ${obj.actionLabel}"
                     }
-                    Text(
-                        text = interactText,
-                        color = if (obj != null) Color.White else Color(0xFF7D92B2),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1
-                    )
                 }
-
-                Text(
-                    text = actionNotice,
-                    color = Color(0xFFC5D4EA),
-                    fontSize = 10.5.sp,
-                    lineHeight = 13.5.sp,
-                    maxLines = 2
-                )
             }
         }
     }

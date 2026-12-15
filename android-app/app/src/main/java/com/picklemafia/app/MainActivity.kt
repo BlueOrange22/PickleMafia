@@ -56,9 +56,9 @@ fun PickleMafiaApp(initialCleanedApkCount: Int = 0) {
         mutableStateOf(
             UpdateCheckResult(
                 statusText = if (initialCleanedApkCount > 0) {
-                    "이전 업데이트 캐시 APK(${initialCleanedApkCount}개)를 자동 삭제했습니다.\n아래 버튼으로 최신 버전을 확인하세요."
+                    "캐시 정리 완료 · v$currentVersion"
                 } else {
-                    "아래 [업데이트 확인] 버튼을 눌러 최신 APK 버전을 확인하세요."
+                    "현재 v$currentVersion"
                 }
             )
         )
@@ -150,8 +150,8 @@ private fun HomeTabScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -159,9 +159,9 @@ private fun HomeTabScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "🥒 피클 마피아",
+                text = "🐧 피클 마피아",
                 color = Color.White,
-                fontSize = 18.sp,
+                fontSize = 15.sp,
                 fontWeight = FontWeight.ExtraBold
             )
             Row(
@@ -172,12 +172,12 @@ private fun HomeTabScreen(
                 val pairBtnColor = when {
                     session?.picklePaired == true -> Color(0xFF2E8B57)
                     session != null -> Color(0xFF4E7CF6)
-                    else -> Color(0xFF4E7CF6)
+                    else -> Color(0xFF31486E)
                 }
                 val pairBtnLabel = when {
-                    session?.picklePaired == true -> "🟢 ${session.roomCode} (${session.playerCount}명)"
-                    session != null -> "👥 ${session.roomCode} (${session.playerCount}명)"
-                    else -> "🔗 방 만들기·입장"
+                    session?.picklePaired == true -> "🟢 ${session.roomCode} (${session.playerCount})"
+                    session != null -> "👥 ${session.roomCode} (${session.playerCount})"
+                    else -> "🔗 방"
                 }
 
                 Box(
@@ -229,8 +229,8 @@ private fun HomeTabScreen(
             textContentColor = Color(0xFFDCE6F5),
             title = {
                 Text(
-                    text = if (current == null) "🔗 멀티플레이 방 만들기 · 입장" else "🏠 방 ${current.roomCode} (${current.playerCount}명 접속)",
-                    fontSize = 17.sp,
+                    text = if (current == null) "🔗 멀티플레이 방" else "🏠 ${current.roomCode} (${current.playerCount}명)",
+                    fontSize = 16.sp,
                     fontWeight = FontWeight.Bold
                 )
             },
@@ -270,7 +270,7 @@ private fun HomeTabScreen(
                             modifier = Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.buttonColors(containerColor = pickleGreen)
                         ) {
-                            Text(if (isBusy) "⏳ 처리 중..." else "➕ 새 방 만들기 (피클 초대 자동 복사)", fontWeight = FontWeight.Bold)
+                            Text(if (isBusy) "⏳..." else "➕ 방 만들기", fontWeight = FontWeight.Bold)
                         }
 
                         HorizontalDivider(color = Color(0xFF364968))
@@ -315,21 +315,14 @@ private fun HomeTabScreen(
                             modifier = Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4E7CF6))
                         ) {
-                            Text("🚪 방 코드로 입장하기", fontWeight = FontWeight.Bold)
+                            Text("🚪 입장", fontWeight = FontWeight.Bold)
                         }
                     } else {
                         Text(
-                            text = "방 코드: ${current.roomCode}\n내 닉네임: ${current.ownerName}\n배정 직업: ${current.roleName} (갱신 ${current.refreshSec}초)\n내 피클 상태: ${if (current.picklePaired) "✅ 연결됨 (${current.picklePairClicks}회 확인)" else "⏳ 피클 접속 대기 중"}",
-                            fontSize = 13.5.sp,
-                            lineHeight = 20.sp
+                            text = "${current.roomCode} · ${current.ownerName} · ${current.roleName}",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
                         )
-                        if (!current.lastSkillLog.isNullOrBlank()) {
-                            Text(
-                                text = "최근 스킬: ${current.lastSkillLog}",
-                                color = Color(0xFFF3B73F),
-                                fontSize = 12.sp
-                            )
-                        }
                         Button(
                             onClick = {
                                 isBusy = true
@@ -339,9 +332,9 @@ private fun HomeTabScreen(
                                     isBusy = false
                                     res.onSuccess { updated ->
                                         liveSession = updated
-                                        Toast.makeText(context, "직업 배정 완료: ${updated.roleName}", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, updated.roleName, Toast.LENGTH_SHORT).show()
                                     }.onFailure { err ->
-                                        lobbyError = "게임 시작 실패: ${err.localizedMessage}"
+                                        lobbyError = "시작 실패: ${err.localizedMessage}"
                                     }
                                 }
                             },
@@ -349,29 +342,18 @@ private fun HomeTabScreen(
                             modifier = Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF3B73F), contentColor = Color(0xFF162032))
                         ) {
-                            Text(if (current.gameStarted) "🎲 3인 PvP 역할 다시 무작위 배정" else "🎮 3인 PvP 역할 배정 & 게임 시작", fontWeight = FontWeight.ExtraBold)
-                        }
-                        Button(
-                            onClick = {
-                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                cm.setPrimaryClip(ClipData.newPlainText("pickle_invite", current.invitePrompt))
-                                Toast.makeText(context, "내 피클 초대 명령어 복사 완료!", Toast.LENGTH_SHORT).show()
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(containerColor = pickleGreen)
-                        ) {
-                            Text("📋 내 피클 초대 명령어 다시 복사", fontWeight = FontWeight.Bold)
+                            Text(if (current.gameStarted) "🎲 역할 재배정" else "🎮 게임 시작", fontWeight = FontWeight.ExtraBold)
                         }
                         Button(
                             onClick = {
                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                 cm.setPrimaryClip(ClipData.newPlainText("room_code", current.roomCode))
-                                Toast.makeText(context, "방 코드 ${current.roomCode} 복사됨! 친구에게 알려주세요.", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "${current.roomCode} 복사됨", Toast.LENGTH_SHORT).show()
                             },
                             modifier = Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4E7CF6))
                         ) {
-                            Text("🔑 친구 초대용 방 코드(${current.roomCode}) 복사", fontWeight = FontWeight.Bold)
+                            Text("🔑 방 코드 복사 (${current.roomCode})", fontWeight = FontWeight.Bold)
                         }
                         OutlinedButton(
                             onClick = {
@@ -380,7 +362,7 @@ private fun HomeTabScreen(
                             },
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("🚪 방 나가기", color = Color(0xFFFF8A80))
+                            Text("🚪 나가기", color = Color(0xFFFF8A80))
                         }
                     }
 
@@ -464,9 +446,9 @@ private fun SettingsTabScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "🔄 앱 업데이트 (자동 캐시 정리)",
+                text = "🔄 앱 업데이트",
                 color = darkOutline,
-                fontSize = 18.sp,
+                fontSize = 17.sp,
                 fontWeight = FontWeight.Bold
             )
             Text(

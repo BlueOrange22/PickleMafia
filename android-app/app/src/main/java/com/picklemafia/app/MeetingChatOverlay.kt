@@ -164,7 +164,7 @@ fun MeetingChatOverlay(
                 id = "sys_open",
                 senderName = "시스템",
                 senderSkin = "",
-                text = meetingBanner ?: "🔔 광장 토론 시작! 제한시간 ${MEETING_DURATION_SEC}초 안에 토론하고 투표하세요.",
+                text = meetingBanner ?: "🔔 회의 시작",
                 time = "지금",
                 isSystem = true
             )
@@ -379,7 +379,7 @@ fun MeetingChatOverlay(
                     id = "sys_warn_${System.currentTimeMillis()}",
                     senderName = "시스템",
                     senderSkin = "",
-                    text = "⏰ 투표 마감까지 12초 남았습니다! 투표 탭에서 용의자를 선택하세요.",
+                    text = "⏰ 12초 남음",
                     time = "알림",
                     isSystem = true
                 )
@@ -738,7 +738,7 @@ fun MeetingChatOverlay(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = assembledText.ifEmpty { "위 카드를 눌러 문장을 조합하세요" },
+                        text = assembledText.ifEmpty { "카드 선택" },
                         color = if (assembledText.isNotEmpty()) Color.White else Color(0xFF7B8FA8),
                         fontSize = 13.sp,
                         fontWeight = if (assembledText.isNotEmpty()) FontWeight.Bold else FontWeight.Normal,
@@ -862,16 +862,6 @@ fun MeetingChatOverlay(
             }
         } else {
             // Goose Goose Duck-style 2-Column Intuitive Character Voting Board
-            Text(
-                text = if (myVotedTarget == null) {
-                    "의심되는 펭귄을 누른 뒤 ✅ 버튼으로 투표를 확정하세요."
-                } else {
-                    "✅ 투표 완료! 시간이 끝나거나 아래 버튼으로 바로 개표할 수 있습니다."
-                },
-                color = Color(0xFFAEC0D8),
-                fontSize = 11.sp
-            )
-
             val rows = remember(roster) { roster.chunked(2) }
             LazyColumn(
                 modifier = Modifier
@@ -1072,7 +1062,7 @@ fun MeetingChatOverlay(
                         shape = RoundedCornerShape(10.dp)
                     ) {
                         Text(
-                            text = if (isSkipLocked) "✅ 건너뜀 ($skipCount)" else "⏭️ 건너뛰기 ($skipCount)",
+                            text = if (isSkipLocked) "✅ 스킵 ($skipCount)" else "⏭️ 스킵 ($skipCount)",
                             color = if (isSkipLocked) accentYellow else Color.White,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold
@@ -1088,9 +1078,9 @@ fun MeetingChatOverlay(
                     shape = RoundedCornerShape(10.dp)
                 ) {
                     Text(
-                        text = if (isSending) "🤖 AI 집계 중..." else "⚖️ 바로 개표 (${meetingRemainSec}s)",
+                        text = if (isSending) "🤖 집계 중..." else "⚖️ 개표",
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 11.5.sp
+                        fontSize = 12.sp
                     )
                 }
             }
@@ -1320,7 +1310,7 @@ private fun EjectionCutsceneOverlay(
                     contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp)
                 ) {
                     Text(
-                        text = "🗺️ 맵으로 돌아가기",
+                        text = "🗺️ 돌아가기",
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.ExtraBold
                     )
