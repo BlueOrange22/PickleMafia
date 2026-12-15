@@ -226,6 +226,77 @@ private fun isWalkable(x: Float, y: Float, radius: Float): Boolean {
     }
 }
 
+/**
+ * Smooth corner-gliding movement step:
+ * If X or Y axis snags on a doorway/corridor corner, probes gentle perpendicular nudges
+ * (6..22px) to glide cleanly around the corner without getting stuck.
+ */
+private fun stepWithCornerGlide(
+    curX: Float,
+    curY: Float,
+    dx: Float,
+    dy: Float,
+    speed: Float,
+    radius: Float
+): Offset {
+    var nx = curX
+    var ny = curY
+    val tryFullX = curX + dx
+    val tryFullY = curY + dy
+    if (isWalkable(tryFullX, tryFullY, radius)) {
+        return Offset(tryFullX, tryFullY)
+    }
+
+    val xMoved = if (abs(dx) > 0.01f && isWalkable(tryFullX, ny, radius)) {
+        nx = tryFullX
+        true
+    } else false
+
+    val yMoved = if (abs(dy) > 0.01f && isWalkable(nx, tryFullY, radius)) {
+        ny = tryFullY
+        true
+    } else false
+
+    // Corner-nudge when blocked on X: steer gently along Y toward open doorway/corridor
+    if (!xMoved && abs(dx) > 0.3f) {
+        val nudgeSpeed = speed * 0.72f
+        val preferredSign = if (dy >= 0f) 1f else -1f
+        val probes = listOf(6f, 12f, 18f, 24f)
+        var nudged = false
+        for (sign in listOf(preferredSign, -preferredSign)) {
+            if (probes.any { p -> isWalkable(tryFullX, ny + sign * p, radius) }) {
+                val candY = ny + sign * nudgeSpeed
+                if (isWalkable(nx, candY, radius)) {
+                    ny = candY
+                    if (isWalkable(nx + dx * 0.5f, ny, radius)) nx += dx * 0.5f
+                    nudged = true
+                    break
+                }
+            }
+        }
+        if (nudged) return Offset(nx, ny)
+    }
+
+    // Corner-nudge when blocked on Y: steer gently along X toward open doorway/corridor
+    if (!yMoved && abs(dy) > 0.3f) {
+        val nudgeSpeed = speed * 0.72f
+        val preferredSign = if (dx >= 0f) 1f else -1f
+        val probes = listOf(6f, 12f, 18f, 24f)
+        for (sign in listOf(preferredSign, -preferredSign)) {
+            if (probes.any { p -> isWalkable(nx + sign * p, tryFullY, radius) }) {
+                val candX = nx + sign * nudgeSpeed
+                if (isWalkable(candX, ny, radius)) {
+                    nx = candX
+                    if (isWalkable(nx, ny + dy * 0.5f, radius)) ny += dy * 0.5f
+                    break
+                }
+            }
+        }
+    }
+
+    return Offset(nx, ny)
+}
+
 private fun currentRoomOf(x: Float, y: Float): MapRoom? {
     val pt = Offset(x, y)
     return WORLD_ROOMS.firstOrNull { it.bounds.contains(pt) }
@@ -359,23 +430,22 @@ fun MafiaMapPlayArea(
     LaunchedEffect(showMeetingOverlay) {
         if (showMeetingOverlay) return@LaunchedEffect
         val speed = 4.7f
-        val radius = 14f
+        val radius = 11f
         var witnessTick = 0
+        var smoothVx = 0f
+        var smoothVy = 0f
 
         while (true) {
             val v = moveVec
+            var desiredVx = 0f
+            var desiredVy = 0f
+            var activeMove = false
+
             if (v != Offset.Zero) {
                 tapTarget = null
-                val dx = v.x * speed
-                val dy = v.y * speed
-                if (dx < -0.1f) facingRight = false
-                else if (dx > 0.1f) facingRight = true
-
-                val nextX = playerX + dx
-                val nextY = playerY + dy
-                if (isWalkable(nextX, playerY, radius)) playerX = nextX
-                if (isWalkable(playerX, nextY, radius)) playerY = nextY
-                walkPhase += 0.35f
+                desiredVx = v.x * speed
+                desiredVy = v.y * speed
+                activeMove = true
             } else if (mapTouch.active && mapCanvasSize.width > 0 && mapCanvasSize.height > 0) {
                 // Continuous zero-lag hold-to-follow: recompute world target from live camera every frame
                 val w = mapCanvasSize.width.toFloat()
@@ -393,15 +463,9 @@ fun MafiaMapPlayArea(
                 val tdy = wy - playerY
                 val tdist = hypot(tdx, tdy)
                 if (tdist > speed + 3f) {
-                    val dx = (tdx / tdist) * speed
-                    val dy = (tdy / tdist) * speed
-                    if (dx < -0.1f) facingRight = false
-                    else if (dx > 0.1f) facingRight = true
-                    val nextX = playerX + dx
-                    val nextY = playerY + dy
-                    if (isWalkable(nextX, playerY, radius)) playerX = nextX
-                    if (isWalkable(playerX, nextY, radius)) playerY = nextY
-                    walkPhase += 0.35f
+                    desiredVx = (tdx / tdist) * speed
+                    desiredVy = (tdy / tdist) * speed
+                    activeMove = true
                 }
             } else {
                 val target = tapTarget
@@ -412,23 +476,37 @@ fun MafiaMapPlayArea(
                     if (tdist <= speed + 4f) {
                         tapTarget = null
                     } else {
-                        val dx = (tdx / tdist) * speed
-                        val dy = (tdy / tdist) * speed
-                        if (dx < -0.1f) facingRight = false
-                        else if (dx > 0.1f) facingRight = true
-                        val prevX = playerX
-                        val prevY = playerY
-                        val nextX = playerX + dx
-                        val nextY = playerY + dy
-                        if (isWalkable(nextX, playerY, radius)) playerX = nextX
-                        if (isWalkable(playerX, nextY, radius)) playerY = nextY
-                        if (hypot(playerX - prevX, playerY - prevY) < 0.3f) {
-                            tapTarget = null
-                        } else {
-                            walkPhase += 0.35f
-                        }
+                        desiredVx = (tdx / tdist) * speed
+                        desiredVy = (tdy / tdist) * speed
+                        activeMove = true
                     }
                 }
+            }
+
+            if (activeMove) {
+                // Smooth steering interpolation so direction/corner turns feel fluid
+                smoothVx += (desiredVx - smoothVx) * 0.34f
+                smoothVy += (desiredVy - smoothVy) * 0.34f
+                if (smoothVx < -0.25f) facingRight = false
+                else if (smoothVx > 0.25f) facingRight = true
+
+                val prevX = playerX
+                val prevY = playerY
+                val stepped = stepWithCornerGlide(playerX, playerY, smoothVx, smoothVy, speed, radius)
+                playerX = stepped.x
+                playerY = stepped.y
+
+                val movedDist = hypot(playerX - prevX, playerY - prevY)
+                if (movedDist < 0.25f && !mapTouch.active && v == Offset.Zero) {
+                    tapTarget = null
+                    smoothVx = 0f
+                    smoothVy = 0f
+                } else {
+                    walkPhase += 0.35f
+                }
+            } else {
+                smoothVx *= 0.5f
+                smoothVy *= 0.5f
             }
 
             // Advance alive AI citizens
