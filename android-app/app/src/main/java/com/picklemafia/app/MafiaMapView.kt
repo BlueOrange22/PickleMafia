@@ -51,10 +51,10 @@ private data class MapRoom(
 )
 
 enum class PickleRoleSkin(val label: String, val drawableRes: Int) {
-    GREEN_P("🟢 ㅍ", R.drawable.pickle_green_p),
-    RED_G("🔴 ㄱ", R.drawable.pickle_red_g),
-    BLUE_B("🔵 ㅂ", R.drawable.pickle_blue_b),
-    LAVENDER_H("🟣 ㅎ", R.drawable.pickle_lavender_h)
+    GREEN_P("🟢 초록", R.drawable.pickle_green_p),
+    RED_G("🔴 빨강", R.drawable.pickle_red_g),
+    BLUE_B("🔵 파랑", R.drawable.pickle_blue_b),
+    LAVENDER_H("🟣 보라", R.drawable.pickle_lavender_h)
 }
 
 enum class PvpHumanRole(
@@ -186,6 +186,24 @@ private val FIVE_AI_CITIZENS = listOf(
     )
 )
 
+data class MapInteractable(
+    val id: String,
+    val emoji: String,
+    val name: String,
+    val actionLabel: String,
+    val roomShort: String,
+    val pos: Offset
+)
+
+private val WORLD_INTERACTABLES = listOf(
+    MapInteractable("power_switch", "⚡", "배전반", "정전 일으키기", "발전실", Offset(195f, 380f)),
+    MapInteractable("med_scan", "💉", "의무대", "건강 스캔", "병원", Offset(672f, 130f)),
+    MapInteractable("cctv", "📹", "CCTV", "광장·식당 감시", "도서관", Offset(1010f, 145f)),
+    MapInteractable("coffee", "☕", "커피포트", "커피 내리기", "식당", Offset(1150f, 380f)),
+    MapInteractable("alarm_lever", "🚨", "비상 레버", "경보 울리기", "창고", Offset(1020f, 615f)),
+    MapInteractable("plaza_bell", "🔔", "비상 종", "긴급 회의 소집", "광장", Offset(672f, 395f))
+)
+
 private fun isWalkable(x: Float, y: Float, radius: Float): Boolean {
     val points = listOf(
         Offset(x - radius, y - radius),
@@ -259,6 +277,8 @@ fun MafiaMapPlayArea(
     var witnessLogs by remember { mutableStateOf<List<String>>(emptyList()) }
     var meetingBanner by remember { mutableStateOf<String?>(null) }
     var localMeetingOpen by remember { mutableStateOf(false) }
+    var blackoutRemainSec by remember { mutableIntStateOf(0) }
+    var completedTasks by remember { mutableIntStateOf(0) }
 
     val showMeetingOverlay = localMeetingOpen ||
         liveSession?.phase == "MEETING" ||
@@ -284,11 +304,17 @@ fun MafiaMapPlayArea(
     var moveVec by remember { mutableStateOf(Offset.Zero) }
     val isMoving = moveVec != Offset.Zero
 
-    // 1s timer for Kill cooldown & Chameleon disguise duration
+    // 1s timer for Kill cooldown, Chameleon disguise, & Blackout duration
     LaunchedEffect(Unit) {
         while (true) {
             delay(1000L)
             if (killCooldownSec > 0) killCooldownSec--
+            if (blackoutRemainSec > 0) {
+                blackoutRemainSec--
+                if (blackoutRemainSec == 0) {
+                    actionNotice = "💡 발전실 전력이 자동으로 복구되었습니다."
+                }
+            }
             if (disguiseRemainSec > 0) {
                 disguiseRemainSec--
                 if (disguiseRemainSec == 0) {
@@ -436,6 +462,9 @@ fun MafiaMapPlayArea(
     val killTarget = remember(aiCitizens, playerX, playerY) {
         aiCitizens.firstOrNull { it.alive && hypot(it.x - playerX, it.y - playerY) < 95f }
     }
+    val nearbyInteractable = remember(playerX, playerY) {
+        WORLD_INTERACTABLES.firstOrNull { hypot(it.pos.x - playerX, it.pos.y - playerY) < 92f }
+    }
 
     val darkOutline = Color(0xFF232B3A)
     val accentYellow = Color(0xFFF3B73F)
@@ -540,7 +569,8 @@ fun MafiaMapPlayArea(
                 .border(2.dp, darkOutline, RoundedCornerShape(16.dp))
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val scale = (size.width / 460f).coerceAtLeast(0.85f)
+                // Expanded 1.5x deeper map scale for spacious Goose-Goose-Duck exploration
+                val scale = (size.width / 310f).coerceAtLeast(1.15f)
                 val mapDrawW = (WORLD_W * scale).roundToInt()
                 val mapDrawH = (WORLD_H * scale).roundToInt()
 
@@ -564,9 +594,32 @@ fun MafiaMapPlayArea(
                 val namePaint = android.graphics.Paint().apply {
                     isAntiAlias = true
                     textAlign = android.graphics.Paint.Align.CENTER
-                    textSize = 18f * scale
+                    textSize = 15f * scale
                     isFakeBoldText = true
                     color = android.graphics.Color.WHITE
+                }
+
+                // 1.5) Draw 6 interactive map objects with glowing proximity rings
+                WORLD_INTERACTABLES.forEach { obj ->
+                    val sp = worldToScreen(obj.pos.x, obj.pos.y)
+                    val isNear = nearbyInteractable?.id == obj.id
+                    drawCircle(
+                        color = if (isNear) Color(0x66F3B73F) else Color(0x3347C8FF),
+                        radius = (if (isNear) 28f else 20f) * scale,
+                        center = sp
+                    )
+                    drawCircle(
+                        color = if (isNear) Color(0xFFF3B73F) else Color(0xAA6AD7FF),
+                        radius = (if (isNear) 28f else 20f) * scale,
+                        center = sp,
+                        style = Stroke(width = 2.2f * scale)
+                    )
+                    drawContext.canvas.nativeCanvas.drawText(
+                        obj.emoji,
+                        sp.x,
+                        sp.y + 6f * scale,
+                        namePaint
+                    )
                 }
 
                 // 2) Draw 5 AI Citizens (alive patrol or dead body marker ☠️)
@@ -636,6 +689,16 @@ fun MafiaMapPlayArea(
                     scale = scale,
                     facingRight = facingRight
                 )
+
+                // Blackout sabotage dimming overlay (when 발전실 power switch triggered)
+                if (blackoutRemainSec > 0) {
+                    drawRect(color = Color(0x99060A14))
+                    drawCircle(
+                        color = Color(0x33FFF0B3),
+                        radius = 120f * scale,
+                        center = playerScreen
+                    )
+                }
             }
 
             // Schematic Goose-Goose-Duck style Mini-map overlay (tap to expand/collapse)
@@ -776,6 +839,69 @@ fun MafiaMapPlayArea(
                             fontWeight = FontWeight.ExtraBold
                         )
                     }
+                }
+
+                // Object Interaction button (lights up when standing near any of the 6 room objects)
+                val obj = nearbyInteractable
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (obj != null) Color(0xFF0E8FA8) else Color(0xFF223149))
+                        .clickable(enabled = obj != null) {
+                            val target = obj ?: return@clickable
+                            when (target.id) {
+                                "power_switch" -> {
+                                    if (blackoutRemainSec > 0) {
+                                        blackoutRemainSec = 0
+                                        actionNotice = "💡 발전실 배전반을 조작해 전력을 복구했습니다!"
+                                    } else {
+                                        blackoutRemainSec = 8
+                                        witnessLogs = (witnessLogs + "⚡ 발전실에서 정전 스위치가 작동되었습니다!").takeLast(8)
+                                        actionNotice = "⚡ 8초간 정전 발생! 어두워진 틈을 타 이동하세요!"
+                                    }
+                                }
+                                "med_scan" -> {
+                                    completedTasks += 1
+                                    witnessLogs = (witnessLogs + "💉 병원 의무대: ${shownSkin.label} 건강 스캔 완료!").takeLast(8)
+                                    actionNotice = "💉 병원 건강 스캔 완료! (누적 미션 ${completedTasks}회 · 알리바이 기록됨)"
+                                }
+                                "cctv" -> {
+                                    val summary = aiCitizens.filter { it.alive }.take(3).joinToString(", ") {
+                                        "${it.spec.skin.label}(${currentRoomName(it.x, it.y).replace(Regex("[^가-힣]"), "")})"
+                                    }
+                                    actionNotice = "📹 도서관 CCTV 확인: $summary"
+                                }
+                                "coffee" -> {
+                                    completedTasks += 1
+                                    witnessLogs = (witnessLogs + "☕ 식당: ${shownSkin.label} 커피 내리기 완료!").takeLast(8)
+                                    actionNotice = "☕ 식당 커피 내리기 완료! (누적 미션 ${completedTasks}회)"
+                                }
+                                "alarm_lever" -> {
+                                    witnessLogs = (witnessLogs + "🚨 창고 비상 레버가 울렸습니다! (${shownSkin.label} 목격)").takeLast(8)
+                                    actionNotice = "🚨 창고 경보 작동! 주변 시선이 창고로 쏠립니다!"
+                                }
+                                "plaza_bell" -> {
+                                    meetingBanner = "🔔 광장 비상 종을 울려 긴급 회의를 소집했습니다!"
+                                    localMeetingOpen = true
+                                }
+                            }
+                        }
+                        .padding(vertical = 7.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val interactText = when {
+                        obj == null -> "🤚 사물 가까이 가면 상호작용 (⚡💉📹☕🚨🔔)"
+                        obj.id == "power_switch" && blackoutRemainSec > 0 -> "💡 배전반 전력 복구 (${blackoutRemainSec}s)"
+                        else -> "🤚 ${obj.emoji} ${obj.name} · ${obj.actionLabel}"
+                    }
+                    Text(
+                        text = interactText,
+                        color = if (obj != null) Color.White else Color(0xFF7D92B2),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1
+                    )
                 }
 
                 Text(

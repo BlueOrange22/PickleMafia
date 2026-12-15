@@ -21,7 +21,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val CARD_TARGETS = listOf("나", "🔴 ㄱ", "🔵 ㅂ", "🟣 ㅎ", "🟢 ㅍ", "누군가")
+private val CARD_TARGETS = listOf("나", "🔴 빨강", "🔵 파랑", "🟣 보라", "🟢 초록", "누군가")
 private val CARD_PLACES = listOf("광장", "병원", "사무소", "도서관", "발전실", "식당", "뒷골목", "창고")
 private val CARD_ACTIONS = listOf("있었음", "지나감", "수상함", "시신근처", "같이있음", "거짓말함")
 private val CARD_PUNCTS = listOf(".", "?", "...", "!", "ㅋㅋ")
@@ -128,7 +128,7 @@ fun MeetingChatOverlay(
                 ChatMessageDto(
                     id = "ai_init_1",
                     senderName = "🤖 알파",
-                    senderSkin = "🔴 ㄱ",
+                    senderSkin = "🔴 빨강",
                     text = "다들 어디 있었음?",
                     time = "방금",
                     isSystem = false
@@ -156,7 +156,7 @@ fun MeetingChatOverlay(
     var localVoteResult by remember { mutableStateOf<String?>(null) }
 
     val localRoster = remember(aiCitizens) {
-        listOf(RosterPlayerDto("me", "나 (${playerRole.shortLabel})", "🟢 ㅍ", true, true)) +
+        listOf(RosterPlayerDto("me", "나 (${playerRole.shortLabel})", "🟢 초록", true, true)) +
             aiCitizens.map { st ->
                 RosterPlayerDto(st.spec.id, st.spec.displayName, st.spec.skin.label, st.alive, false)
             }
@@ -177,7 +177,7 @@ fun MeetingChatOverlay(
             val aliveAis = aiCitizens.filter { it.alive }
             val ai = aliveAis.randomOrNull() ?: continue
             val shortRoom = roomShortNameAt(ai.x, ai.y)
-            val otherSkins = listOf("🔴 ㄱ", "🔵 ㅂ", "🟣 ㅎ", "🟢 ㅍ").filter { it != ai.spec.skin.label }
+            val otherSkins = listOf("🔴 빨강", "🔵 파랑", "🟣 보라", "🟢 초록").filter { it != ai.spec.skin.label }
             val aiPunct = listOf(".", "?", "...", null).random()
             val text = when ((0..3).random()) {
                 0 -> buildCardSentence("나", shortRoom, "있었음", aiPunct)
@@ -485,8 +485,8 @@ fun MeetingChatOverlay(
                         } else {
                             localMessages = localMessages + ChatMessageDto(
                                 id = "me_${System.currentTimeMillis()}",
-                                senderName = "나 (🟢 ㅍ)",
-                                senderSkin = "🟢 ㅍ",
+                                senderName = "나 (🟢 초록)",
+                                senderSkin = "🟢 초록",
                                 text = trimmed,
                                 time = "방금",
                                 isSystem = false
@@ -499,9 +499,9 @@ fun MeetingChatOverlay(
                                     delay((1400L..2600L).random())
                                     val reply = if (looksHuman) {
                                         listOf(
-                                            "🟢 ㅍ 말투 좀 이상한데?",
-                                            "🟢 ㅍ 방금 좀 수상함.",
-                                            "🟢 ㅍ 왜 흥분함?"
+                                            "🟢 초록 말투 좀 이상한데?",
+                                            "🟢 초록 방금 좀 수상함.",
+                                            "🟢 초록 왜 흥분함?"
                                         ).random()
                                     } else {
                                         val rRoom = roomShortNameAt(responder.x, responder.y)

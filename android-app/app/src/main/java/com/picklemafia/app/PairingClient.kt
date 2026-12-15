@@ -78,7 +78,7 @@ object PairingClient {
     suspend fun createRoom(
         ownerName: String = "주인",
         skinId: String = "GREEN_P",
-        skinLabel: String = "🟢 ㅍ(기본)"
+        skinLabel: String = "🟢 초록"
     ): Result<LiveRoomSession> = withContext(Dispatchers.IO) {
         try {
             val payload = JSONObject().apply {
@@ -118,7 +118,7 @@ object PairingClient {
         roomCode: String,
         ownerName: String = "플레이어",
         skinId: String = "RED_G",
-        skinLabel: String = "🔴 ㄱ"
+        skinLabel: String = "🔴 빨강"
     ): Result<LiveRoomSession> = withContext(Dispatchers.IO) {
         try {
             val payload = JSONObject().apply {
@@ -199,7 +199,7 @@ object PairingClient {
                                 playerId = obj.optString("playerId", "p_$i"),
                                 ownerName = obj.optString("ownerName", "유저"),
                                 skinId = obj.optString("skinId", "RED_G"),
-                                skinLabel = obj.optString("skinLabel", "🔴 ㄱ"),
+                                skinLabel = obj.optString("skinLabel", "🔴 빨강"),
                                 ownerRoom = obj.optString("ownerRoom", "🏛️ 중앙 광장"),
                                 ownerX = obj.optDouble("ownerX", 672.0).toFloat(),
                                 ownerY = obj.optDouble("ownerY", 462.0).toFloat(),
@@ -221,7 +221,7 @@ object PairingClient {
                             RosterPlayerDto(
                                 playerId = obj.optString("playerId", "r_$i"),
                                 ownerName = obj.optString("ownerName", "유저"),
-                                skinLabel = obj.optString("skinLabel", "🟢 ㅍ"),
+                                skinLabel = obj.optString("skinLabel", "🟢 초록"),
                                 alive = obj.optBoolean("alive", true),
                                 isMe = obj.optBoolean("isMe", false)
                             )
